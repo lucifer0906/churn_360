@@ -5,8 +5,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import mlflow
-import mlflow.sklearn
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
@@ -111,6 +109,8 @@ def evaluate_model(model: Pipeline, x_test: pd.DataFrame, y_test: pd.Series) -> 
 
 
 def configure_mlflow(tracking_uri: str | Path, experiment_name: str) -> None:
+    import mlflow
+
     if str(tracking_uri) == DEFAULT_TRACKING_URI:
         normalize_local_mlflow_artifact_uris()
     mlflow.set_tracking_uri(str(tracking_uri))
@@ -124,6 +124,9 @@ def log_model_run(
     metrics: dict[str, float],
     input_example: pd.DataFrame,
 ) -> str:
+    import mlflow
+    import mlflow.sklearn
+
     with mlflow.start_run(run_name=model_name) as run:
         mlflow.log_param("model_type", model_name)
         mlflow.log_params(estimator.get_params())
@@ -140,6 +143,8 @@ def log_model_run(
 
 
 def register_best_model(results: pd.DataFrame, registered_model_name: str) -> None:
+    import mlflow
+
     best_row = results.sort_values(by="f1", ascending=False).iloc[0]
     model_uri = f"runs:/{best_row['run_id']}/model"
     registered_model = mlflow.register_model(model_uri, registered_model_name)
