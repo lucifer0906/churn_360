@@ -241,9 +241,9 @@ def check_customer_page() -> None:
                 st.selectbox("Paperless billing", sorted(ALLOWED_VALUES["PaperlessBilling"]), key="PaperlessBilling")
         submitted = st.form_submit_button("Predict churn risk", type="primary", use_container_width=True)
 
+    customer = current_customer()
+    customer["SeniorCitizen"] = int(st.session_state.get("senior_checkbox", False))
     if submitted:
-        customer = current_customer()
-        customer["SeniorCitizen"] = int(st.session_state.get("senior_checkbox", False))
         with st.spinner("Checking the champion model..."):
             try:
                 response = call_api("/predict", customer)
