@@ -45,6 +45,9 @@ def main():
     if sys.version_info[:2] != (3, 12):
         raise SystemExit("Use Python 3.12")
     path = ensure_data()
+    from src.data.warehouse import ingest
+
+    print(ingest(path))
     from src.api.runtime import current_release
 
     if not args.rebuild and (STATE / "active.json").exists():
