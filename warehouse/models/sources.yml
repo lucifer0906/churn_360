@@ -1,0 +1,17 @@
+version: 2
+sources:
+  - name: ingestion
+    schema: main
+    tables:
+      - name: raw_customers
+models:
+  - name: customers
+    columns:
+      - name: customerID
+        data_tests: [not_null]
+      - name: churned
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false

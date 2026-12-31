@@ -7,7 +7,7 @@ __pycache__/
 mlruns/
 mlartifacts/
 mlflow.db
-models/
+/models/
 /mlruns
 .env
 .env.*
