@@ -10,7 +10,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.config import STATE
-from src.data.load_and_clean import DEFAULT_DATA_PATHS
+from src.data.load_and_clean import DEFAULT_DATA_PATHS, load_clean_featured_data
 from src.data.validate_data import validate
 from src.train.train import train_all_models
 import pandas as pd
@@ -52,7 +52,11 @@ def main():
 
     if not args.rebuild and (STATE / "active.json").exists():
         release = current_release()
-        if all((release.path / name).exists() for name in ("background.csv", "baseline.json")):
+        dataset = load_clean_featured_data(path)
+        expected = hashlib.sha256(dataset.to_csv(index=False).encode()).hexdigest()
+        if release.info["dataset"] == expected and all(
+            (release.path / name).exists() for name in ("background.csv", "baseline.json")
+        ):
             print("Reusing verified model", release.info["run_id"])
             return
     results = train_all_models(path, results_path=STATE / "training_results.csv")

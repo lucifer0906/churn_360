@@ -50,9 +50,7 @@ def clean_telco_data(raw_df: pd.DataFrame) -> pd.DataFrame:
         )
 
     target = df[TARGET_COLUMN]
-    if pd.api.types.is_numeric_dtype(target):
-        df[TARGET_COLUMN] = target
-    else:
+    if not pd.api.types.is_numeric_dtype(target):
         df[TARGET_COLUMN] = target.astype(str).str.strip().str.lower().map({"yes": 1, "no": 0})
 
     if df[TARGET_COLUMN].isna().any():

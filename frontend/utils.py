@@ -13,7 +13,7 @@ ALLOWED_METADATA_COLUMNS = {"customerID", "Churn"}
 
 def read_uploaded_csv(uploaded_file: BytesIO) -> pd.DataFrame:
     try:
-        return pd.read_csv(uploaded_file)
+        return pd.read_csv(uploaded_file, keep_default_na=False, dtype={"customerID": str})
     except Exception as exc:
         raise ValueError(f"Could not read the CSV file: {exc}") from exc
 

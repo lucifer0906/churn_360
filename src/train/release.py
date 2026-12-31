@@ -19,6 +19,8 @@ from src.data.schema import EXAMPLE
 def check_candidate(best, run, minimum=0.60):
     if not best.get("run_id") or run.info.run_id != best["run_id"] or run.info.status != "FINISHED":
         raise ValueError("Candidate run is unavailable or incomplete")
+    if not run.data.tags.get("dataset"):
+        raise ValueError("Unknown dataset")
     if run.data.params["model_type"] != best["model"]:
         raise ValueError("Wrong candidate model")
     for name in ("f1", "accuracy", "precision", "recall", "roc_auc"):
