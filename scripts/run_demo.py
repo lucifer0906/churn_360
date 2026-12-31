@@ -1,5 +1,6 @@
 """Run both local services and stop them together."""
 
+import argparse
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
-    port = os.getenv("CHURN360_PORT", "8000")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ui-port", type=int, default=8501)
+    parser.add_argument("--ui-host", default="127.0.0.1")
+    parser.add_argument("--api-port", type=int)
+    args = parser.parse_args()
+    port = str(args.api_port) if args.api_port else os.getenv("CHURN360_PORT", "8000")
     url = f"http://127.0.0.1:{port}"
     procs = []
     try:
@@ -40,14 +46,14 @@ def main():
                     "run",
                     "frontend/app.py",
                     "--server.headless=true",
-                    "--server.address=127.0.0.1",
-                    "--server.port=8501",
+                    f"--server.address={args.ui_host}",
+                    f"--server.port={args.ui_port}",
                 ],
                 cwd=ROOT,
                 env={**os.environ, "CHURN360_API_URL": url},
             )
         )
-        print("Console http://127.0.0.1:8501 · API", url + "/docs", flush=True)
+        print(f"Console http://127.0.0.1:{args.ui_port} · API", url + "/docs", flush=True)
         while all(p.poll() is None for p in procs):
             time.sleep(1)
     except KeyboardInterrupt:

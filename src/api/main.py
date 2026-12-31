@@ -6,7 +6,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Header
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel
 
@@ -20,7 +20,7 @@ from src.api.explain import (
 from src.api.runtime import current_release, get_explainer_bundle
 from src.data.load_and_clean import add_inference_features
 from src.data.schema import CustomerFeatures
-from src.monitoring.drift import record_prediction_input, record_prediction_outcome
+from src.monitoring.drift import observe
 
 
 class PredictionResponse(BaseModel):
@@ -92,7 +92,7 @@ def model_info():
 
 
 @app.post("/predict", response_model=PredictionResponse)
-def predict(payload: CustomerFeatures) -> PredictionResponse:
+def predict(payload: CustomerFeatures, x_demo: bool = Header(False)) -> PredictionResponse:
     release = current_release()
     try:
         model = release.model
@@ -105,8 +105,8 @@ def predict(payload: CustomerFeatures) -> PredictionResponse:
             detail="Prediction failed",
         ) from exc
 
-    record_prediction_input(payload.model_dump())
-    record_prediction_outcome("Yes" if prediction == 1 else "No")
+    if not x_demo:
+        observe(release, [payload], ["Yes" if prediction else "No"])
 
     return PredictionResponse(
         prediction=prediction,
@@ -166,6 +166,7 @@ def explain(payload: CustomerFeatures) -> ExplanationResponse:
 @app.post("/predict/batch", response_model=list[PredictionResponse])
 def predict_batch(
     payloads: list[CustomerFeatures] = Body(..., min_length=1, max_length=10_000),
+    x_demo: bool = Header(False),
 ) -> list[PredictionResponse]:
     release = current_release()
     try:
@@ -183,8 +184,6 @@ def predict_batch(
     for payload, prediction, probability in zip(payloads, predictions, probabilities):
         prediction_value = int(prediction)
         churn_label = "Yes" if prediction_value == 1 else "No"
-        record_prediction_input(payload.model_dump())
-        record_prediction_outcome(churn_label)
         responses.append(
             PredictionResponse(
                 prediction=prediction_value,
@@ -194,4 +193,6 @@ def predict_batch(
             )
         )
 
+    if not x_demo:
+        observe(release, payloads, [r.churn_label for r in responses])
     return responses

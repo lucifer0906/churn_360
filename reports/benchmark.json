@@ -1,0 +1,185 @@
+{
+  "python": "3.12.14",
+  "platform": "Linux",
+  "cpu_quota": "200000 100000",
+  "run": "6da5a29b77be401e93339fac4cc270e4",
+  "performance": [
+    {
+      "endpoint": "/predict",
+      "rows_per_request": 1,
+      "workers": 1,
+      "requests": 100,
+      "errors": 0,
+      "first_ms": 1254.38,
+      "p50_ms": 23.59,
+      "p95_ms": 36.8,
+      "p99_ms": 39.48,
+      "rows_per_s": 40.62
+    },
+    {
+      "endpoint": "/predict",
+      "rows_per_request": 1,
+      "workers": 4,
+      "requests": 100,
+      "errors": 0,
+      "first_ms": 27.8,
+      "p50_ms": 103.41,
+      "p95_ms": 232.5,
+      "p99_ms": 253.36,
+      "rows_per_s": 34.34
+    },
+    {
+      "endpoint": "/predict/batch",
+      "rows_per_request": 100,
+      "workers": 1,
+      "requests": 50,
+      "errors": 0,
+      "first_ms": 35.91,
+      "p50_ms": 39.31,
+      "p95_ms": 101.13,
+      "p99_ms": 133.37,
+      "rows_per_s": 2174.31
+    },
+    {
+      "endpoint": "/explain",
+      "rows_per_request": 1,
+      "workers": 1,
+      "requests": 30,
+      "errors": 0,
+      "first_ms": 17507.39,
+      "p50_ms": 36.03,
+      "p95_ms": 67.26,
+      "p99_ms": 81.84,
+      "rows_per_s": 25.26
+    }
+  ],
+  "psi_threshold": 0.15,
+  "simulations": [
+    {
+      "feature": "MonthlyCharges",
+      "window": 20,
+      "shift": 0,
+      "alert_share": 0.8985,
+      "p99": 0.716191278199064
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 20,
+      "shift": 0.15,
+      "alert_share": 0.9551,
+      "p99": 0.9065403751959631
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 20,
+      "shift": 0.3,
+      "alert_share": 0.9934,
+      "p99": 1.3106232903302484
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 200,
+      "shift": 0,
+      "alert_share": 0.0004,
+      "p99": 0.1041662519178584
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 200,
+      "shift": 0.15,
+      "alert_share": 0.6645,
+      "p99": 0.32539495341554425
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 200,
+      "shift": 0.3,
+      "alert_share": 1.0,
+      "p99": 0.7220378946344328
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 500,
+      "shift": 0,
+      "alert_share": 0.0,
+      "p99": 0.043645391699648775
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 500,
+      "shift": 0.15,
+      "alert_share": 0.5153,
+      "p99": 0.23966381772437506
+    },
+    {
+      "feature": "MonthlyCharges",
+      "window": 500,
+      "shift": 0.3,
+      "alert_share": 1.0,
+      "p99": 0.6138758208641107
+    },
+    {
+      "feature": "tenure",
+      "window": 20,
+      "shift": 0,
+      "alert_share": 0.9025,
+      "p99": 0.701344395232478
+    },
+    {
+      "feature": "tenure",
+      "window": 20,
+      "shift": 0.15,
+      "alert_share": 0.9537,
+      "p99": 0.9256502715013589
+    },
+    {
+      "feature": "tenure",
+      "window": 20,
+      "shift": 0.3,
+      "alert_share": 0.9905,
+      "p99": 1.2542510339773099
+    },
+    {
+      "feature": "tenure",
+      "window": 200,
+      "shift": 0,
+      "alert_share": 0.0006,
+      "p99": 0.1064138388520483
+    },
+    {
+      "feature": "tenure",
+      "window": 200,
+      "shift": 0.15,
+      "alert_share": 0.6146,
+      "p99": 0.320386934699062
+    },
+    {
+      "feature": "tenure",
+      "window": 200,
+      "shift": 0.3,
+      "alert_share": 1.0,
+      "p99": 0.7083558474860748
+    },
+    {
+      "feature": "tenure",
+      "window": 500,
+      "shift": 0,
+      "alert_share": 0.0,
+      "p99": 0.0425336580570068
+    },
+    {
+      "feature": "tenure",
+      "window": 500,
+      "shift": 0.15,
+      "alert_share": 0.4315,
+      "p99": 0.23037140747455792
+    },
+    {
+      "feature": "tenure",
+      "window": 500,
+      "shift": 0.3,
+      "alert_share": 1.0,
+      "p99": 0.587010690124239
+    }
+  ]
+}

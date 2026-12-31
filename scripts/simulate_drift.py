@@ -33,7 +33,7 @@ def main() -> None:
         description="Send high-charge customer inputs to demonstrate input drift."
     )
     parser.add_argument("--url", default="http://127.0.0.1:8000/predict")
-    parser.add_argument("--count", type=int, default=25)
+    parser.add_argument("--count", type=int, default=200)
     args = parser.parse_args()
 
     body = json.dumps(SHIFTED_CUSTOMER).encode("utf-8")

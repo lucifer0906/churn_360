@@ -3,6 +3,9 @@ services:
     build:
       context: .
     image: churn360-api:local
+    user: "${CHURN360_API_UID:-1000}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     volumes:
       - ${CHURN360_HOME:-./.runtime}:/state:ro
     container_name: churn360-api
@@ -35,7 +38,7 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -60,7 +63,7 @@ services:
     volumes:
       - ./:/opt/airflow/project
       - airflow-home:/opt/airflow
-    command: ["bash", "-c", "airflow db migrate && airflow users create --username admin --password admin --firstname Churn --lastname Admin --role Admin --email admin@example.com || true"]
+    command: ["bash", "-c", "airflow db migrate && (airflow users list | grep -qw admin || airflow users create --username admin --password admin --firstname Churn --lastname Admin --role Admin --email admin@example.com)"]
 
   airflow-webserver:
     image: churn360-airflow:stage6

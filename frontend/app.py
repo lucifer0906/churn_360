@@ -76,7 +76,7 @@ def current_customer() -> dict[str, Any]:
 
 
 def call_api(path: str, payload: Any) -> requests.Response:
-    return requests.post(f"{API_URL}{path}", json=payload, timeout=90)
+    return requests.post(f"{API_URL}{path}", json=payload, timeout=90, headers={"X-Demo": "true"})
 
 
 def api_error(response: requests.Response) -> str:
@@ -486,28 +486,23 @@ def system_monitoring_page() -> None:
     shift = st.slider(
         "MonthlyCharges upward shift", min_value=40, max_value=250, value=140, step=10
     )
-    st.caption("The monitor uses a rolling 20-input window and flags PSI at 0.2 or above.")
+    st.caption(
+        "200 recent API inputs · PSI alert at 0.15. The simulation below is isolated from live traffic."
+    )
     if st.button("Simulate Data Drift", type="primary"):
-        shifted_customer = {
-            **LOYAL_CUSTOMER,
-            "MonthlyCharges": float(110 + shift),
-            "TotalCharges": float((110 + shift) * 72),
-        }
-        successful = 0
-        progress = st.progress(0)
-        for index in range(25):
-            try:
-                response = call_api("/predict", shifted_customer)
-                successful += int(response.status_code == 200)
-            except requests.RequestException:
-                break
-            progress.progress((index + 1) / 25)
-        if successful:
-            st.success(
-                f"Sent {successful} of 25 shifted prediction requests. Open Grafana to inspect drift metrics."
-            )
-        else:
-            st.error(f"No drift requests reached the API at {API_URL}.")
+        from src.monitoring.drift import psi
+
+        if not best or not (STATE / best["run_id"] / "baseline.json").exists():
+            st.warning("Local training baseline unavailable.")
+            return
+        ref = json.loads((STATE / best["run_id"] / "baseline.json").read_text())["MonthlyCharges"]
+        import numpy as np
+
+        sample = views.dataset().MonthlyCharges.sample(200, random_state=42) + shift
+        actual = np.histogram(sample, [-np.inf, *ref["edges"], np.inf])[0]
+        value = psi(ref["counts"], actual)
+        st.metric("Simulated PSI", f"{value:.3f}")
+        st.write("Alert threshold exceeded" if value >= 0.15 else "Within threshold")
 
 
 def main() -> None:
