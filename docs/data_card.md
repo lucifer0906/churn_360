@@ -17,7 +17,7 @@ The local file has 5,174 non-churn rows and 1,869 churn rows after target normal
 ## Processing
 
 1. `customerID` is dropped for modeling.
-2. `TotalCharges` is converted to numeric. The verified source file has 11 blank or non-numeric entries; they are imputed with the training-data median.
+2. `TotalCharges` is converted to numeric. The verified source file has 11 blank or non-numeric entries; they remain missing until the training pipeline fits its median.
 3. `Churn` is normalized from Yes/No to 1/0 and validated as binary.
 4. `MonthlyChargesPerTenure` and `TenureGroup` are added.
 5. The model pipeline handles numeric and categorical imputation and encoding.
@@ -26,7 +26,7 @@ The processed data has 22 columns: 21 modeling features including the two engine
 
 ## Batch Input Handling
 
-The Retention Console validates all 19 API input columns. It preserves optional `customerID` and `Churn` only as output metadata. Blank `TotalCharges` values in an uploaded batch use that uploaded file's median; a batch with every `TotalCharges` value blank is rejected.
+The Retention Console validates all 19 API input columns. It preserves optional `customerID` and `Churn` only as output metadata. Blank `TotalCharges` values pass as nulls to the fitted training imputer. Malformed numbers fail validation.
 
 ## Limitations
 
