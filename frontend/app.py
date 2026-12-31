@@ -13,75 +13,26 @@ import requests
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-try:
-    # Works when tests import ``frontend.app`` from the project root.
-    from frontend.utils import (
-        ALLOWED_VALUES,
-        FEATURE_COLUMNS,
-        build_scored_csv,
-        prepare_batch_records,
-        read_uploaded_csv,
-        risk_band,
-    )
-except ModuleNotFoundError as error:
-    # Streamlit executes this file with ``frontend/`` as the import root.
-    if error.name != "frontend":
-        raise
-    from utils import (
-        ALLOWED_VALUES,
-        FEATURE_COLUMNS,
-        build_scored_csv,
-        prepare_batch_records,
-        read_uploaded_csv,
-        risk_band,
-    )
-
+from frontend.utils import (
+    ALLOWED_VALUES,
+    FEATURE_COLUMNS,
+    build_scored_csv,
+    prepare_batch_records,
+    read_uploaded_csv,
+    risk_band,
+)
+from frontend import views
+from src.data.schema import EXAMPLE, INTERNET_ADDONS
+from src.config import STATE
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 API_URL = os.getenv("CHURN360_API_URL", "http://127.0.0.1:8000").rstrip("/")
 
 st.set_page_config(page_title="Churn360 - Retention Console", page_icon="C", layout="wide")
 
-st.markdown(
-    """
-    <style>
-    .stApp { background: #101317; color: #edf2f7; }
-    [data-testid="stSidebar"] { background: #171c22; border-right: 1px solid #2c3440; }
-    .block-container { max-width: 1280px; padding-top: 2rem; padding-bottom: 2.5rem; }
-    .metric-card { background: #1a2028; border: 1px solid #303a46; border-radius: 8px;
-                   padding: 1.05rem 1.2rem; min-height: 112px; }
-    .metric-label { color: #9aa8b8; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
-    .metric-value { color: #f8fafc; font-size: 1.65rem; font-weight: 700; margin-top: .25rem; }
-    .risk-low { color: #5ee8a5; } .risk-medium { color: #f6c75b; } .risk-high { color: #ff6b6b; }
-    .subtle { color: #9aa8b8; }
-    .stButton > button { border-radius: 6px; border: 1px solid #3b82f6; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.html(Path(__file__).with_name("style.css"))
 
-
-DEFAULT_CUSTOMER = {
-    "gender": "Female",
-    "SeniorCitizen": 0,
-    "Partner": "Yes",
-    "Dependents": "No",
-    "tenure": 12,
-    "PhoneService": "Yes",
-    "MultipleLines": "No",
-    "InternetService": "Fiber optic",
-    "OnlineSecurity": "No",
-    "OnlineBackup": "Yes",
-    "DeviceProtection": "No",
-    "TechSupport": "No",
-    "StreamingTV": "Yes",
-    "StreamingMovies": "No",
-    "Contract": "Month-to-month",
-    "PaperlessBilling": "Yes",
-    "PaymentMethod": "Electronic check",
-    "MonthlyCharges": 70.35,
-    "TotalCharges": 845.5,
-}
+DEFAULT_CUSTOMER = EXAMPLE
 LOYAL_CUSTOMER = {
     **DEFAULT_CUSTOMER,
     "tenure": 60,
@@ -125,7 +76,7 @@ def current_customer() -> dict[str, Any]:
 
 
 def call_api(path: str, payload: Any) -> requests.Response:
-    return requests.post(f"{API_URL}{path}", json=payload, timeout=30)
+    return requests.post(f"{API_URL}{path}", json=payload, timeout=90)
 
 
 def api_error(response: requests.Response) -> str:
@@ -173,6 +124,7 @@ def show_explanation(explanation: dict[str, Any]) -> None:
         return
 
     chart_data = pd.DataFrame(contributions).head(10)
+    chart_data["value"] = chart_data["value"].astype(str)
     chart = (
         alt.Chart(chart_data)
         .mark_bar()
@@ -195,7 +147,7 @@ def show_explanation(explanation: dict[str, Any]) -> None:
         )
         .properties(height=max(220, len(chart_data) * 30))
     )
-    st.altair_chart(chart, use_container_width=True)
+    st.altair_chart(chart, width="stretch")
 
     leading_up = increasing[0]["feature"] if increasing else None
     leading_down = decreasing[0]["feature"] if decreasing else None
@@ -238,7 +190,7 @@ def show_result(result: dict[str, Any], customer: dict[str, Any]) -> None:
         f"Suggested retention action: {actions[band]} This is business guidance based on the risk band, not an ML recommendation."
     )
     with st.expander("Why this prediction?"):
-        if st.button("Explain This Prediction", key="explain_prediction", use_container_width=True):
+        if st.button("Explain This Prediction", key="explain_prediction", width="stretch"):
             with st.spinner("Calculating SHAP contributions from the champion model..."):
                 try:
                     response = call_api("/explain", customer)
@@ -256,13 +208,13 @@ def show_result(result: dict[str, Any], customer: dict[str, Any]) -> None:
 
 
 def check_customer_page() -> None:
-    st.title("Check a Customer")
+    st.subheader("Customer assessment")
     st.caption("Evaluate a customer using the current Churn360 champion model.")
     preset_columns = st.columns(2)
-    if preset_columns[0].button("Loyal Customer", use_container_width=True):
+    if preset_columns[0].button("Loyal Customer", width="stretch"):
         set_customer(LOYAL_CUSTOMER)
         st.rerun()
-    if preset_columns[1].button("Risky Customer", use_container_width=True):
+    if preset_columns[1].button("Risky Customer", width="stretch"):
         set_customer(RISKY_CUSTOMER)
         st.rerun()
 
@@ -327,10 +279,19 @@ def check_customer_page() -> None:
                     sorted(ALLOWED_VALUES["PaperlessBilling"]),
                     key="PaperlessBilling",
                 )
-        submitted = st.button("Predict churn risk", type="primary", use_container_width=True)
+        submitted = st.button("Predict churn risk", type="primary", width="stretch")
 
     customer = current_customer()
     customer["SeniorCitizen"] = int(st.session_state.get("senior_checkbox", False))
+    if customer["PhoneService"] == "No":
+        customer["MultipleLines"] = "No phone service"
+    elif customer["MultipleLines"] == "No phone service":
+        customer["MultipleLines"] = "No"
+    for key in INTERNET_ADDONS:
+        if customer["InternetService"] == "No":
+            customer[key] = "No internet service"
+        elif customer[key] == "No internet service":
+            customer[key] = "No"
     if submitted or customer != st.session_state.get("last_prediction_payload"):
         for key in ("last_prediction", "last_prediction_payload", "last_explanation"):
             st.session_state.pop(key, None)
@@ -356,7 +317,7 @@ def check_customer_page() -> None:
 
 
 def batch_scoring_page() -> None:
-    st.title("Batch Scoring")
+    st.subheader("Review queue")
     st.caption(
         "Upload IBM Telco-style customer records. `customerID` and `Churn` are retained as metadata and never sent to the model."
     )
@@ -371,10 +332,17 @@ def batch_scoring_page() -> None:
     if st.session_state.get("fingerprint") != fingerprint:
         st.session_state.pop("batch_results", None)
         st.session_state["fingerprint"] = fingerprint
-    if not uploaded_file:
-        return
+    demo = not uploaded_file
+    if demo:
+        st.caption(
+            "Try 100 historical examples or upload a file. Demo rows may overlap training data."
+        )
     try:
-        original = read_uploaded_csv(uploaded_file)
+        original = (
+            read_uploaded_csv(uploaded_file)
+            if uploaded_file
+            else views.dataset().head(100)[["customerID", *FEATURE_COLUMNS]]
+        )
         records = prepare_batch_records(original)
     except ValueError as exc:
         st.error(str(exc))
@@ -382,7 +350,7 @@ def batch_scoring_page() -> None:
     st.success(
         f"Validated {len(records):,} customer records. Blank TotalCharges values use the training median."
     )
-    st.dataframe(original.head(20), use_container_width=True)
+    st.dataframe(original.head(20), width="stretch")
     if st.button("Score customer batch", type="primary"):
         st.session_state.pop("batch_results", None)
         with st.spinner("Scoring customers through FastAPI..."):
@@ -408,10 +376,34 @@ def batch_scoring_page() -> None:
         st.caption(
             "Estimate only; this is not actual revenue, profit, or guaranteed recoverable revenue."
         )
-        st.subheader("Top 10 highest-risk customers")
-        st.dataframe(scored.head(10), use_container_width=True)
+        cap = st.number_input("Review capacity", 1, len(scored), min(10, len(scored)))
+        threshold = st.slider("Minimum risk score", 0, 100, 30)
+        queue = scored[scored.churn_probability >= threshold / 100].head(cap)
+        st.subheader(f"Prioritized queue · {len(queue)} accounts")
+        st.dataframe(queue.drop(columns=["Churn"], errors="ignore"), hide_index=True)
+        st.download_button("Download queue", queue.to_csv(index=False), "queue.csv")
+        if len(queue):
+            index = st.selectbox(
+                "Account to explain",
+                queue.index,
+                format_func=lambda i: str(queue.loc[i].get("customerID", f"Rank {i + 1}")),
+            )
+            if st.button("Explain selected account"):
+                try:
+                    row = prepare_batch_records(queue.loc[[index], FEATURE_COLUMNS]).to_dict(
+                        "records"
+                    )[0]
+                    response = call_api("/explain", row)
+                    response.raise_for_status()
+                    result = response.json()
+                    if result["run_id"] == queue.loc[index, "run_id"]:
+                        show_explanation(result)
+                    else:
+                        st.warning("Model changed. Score the batch again.")
+                except requests.RequestException:
+                    st.error("Explanation unavailable.")
         st.subheader("All scored customers")
-        st.dataframe(scored, use_container_width=True)
+        st.dataframe(scored, width="stretch")
         st.download_button(
             "Download scored CSV",
             data=scored.to_csv(index=False).encode("utf-8"),
@@ -436,7 +428,17 @@ def load_training_reports() -> tuple[dict[str, Any] | None, pd.DataFrame | None]
 
 
 def system_monitoring_page() -> None:
-    st.title("System & Monitoring")
+    views.header("Engineering", "System health", "Check the serving release and data pipeline.")
+    if (STATE / "customers.duckdb").exists():
+        data = views.dataset()
+        with st.expander("Pipeline and data quality"):
+            st.code(data.snapshot_id.iloc[0])
+            st.write("Validated source → Parquet → DuckDB → Segment summaries")
+            st.json(
+                json.loads(
+                    (STATE / "snapshots" / data.snapshot_id.iloc[0] / "quality.json").read_text()
+                )
+            )
     st.caption("Operational overview for the local Churn360 presentation stack.")
     try:
         health_response = requests.get(f"{API_URL}/health", timeout=5)
@@ -445,7 +447,9 @@ def system_monitoring_page() -> None:
         health = None
     _, results = load_training_reports()
     try:
-        best = requests.get(f"{API_URL}/model/info", timeout=5).raise_for_status().json()
+        response = requests.get(f"{API_URL}/model/info", timeout=5)
+        response.raise_for_status()
+        best = response.json()
     except requests.RequestException:
         best = None
     f1 = best.get("f1") if best else None
@@ -468,7 +472,7 @@ def system_monitoring_page() -> None:
     )
     if results is not None:
         with st.expander("Training model comparison"):
-            st.dataframe(results, use_container_width=True)
+            st.dataframe(results, width="stretch")
     st.subheader("Quick links")
     st.markdown(
         "[FastAPI Swagger](http://localhost:8000/docs)  |  [MLflow](http://localhost:5000)  |  [Airflow](http://localhost:8080)  |  [Grafana](http://localhost:3000)"
@@ -510,20 +514,44 @@ def main() -> None:
     for key, value in DEFAULT_CUSTOMER.items():
         st.session_state.setdefault(key, value)
     st.session_state.setdefault("senior_checkbox", bool(DEFAULT_CUSTOMER["SeniorCitizen"]))
+
     with st.sidebar:
-        st.title("Churn360")
-        st.caption("Retention Console")
+        st.html(
+            '<div class="brand"><i class="emblem"></i><div>Churn<span>360</span></div></div><div class="sidetag">Retention workspace</div>'
+        )
         page = st.radio(
             "Navigate",
-            ["Check a Customer", "Batch Scoring", "System & Monitoring"],
+            ["Overview", "Analytics", "Retention", "Model lab", "Engineering"],
             label_visibility="collapsed",
         )
-        st.divider()
-        st.caption(f"Backend: {API_URL}")
-    if page == "Check a Customer":
-        check_customer_page()
-    elif page == "Batch Scoring":
-        batch_scoring_page()
+        st.html(
+            '<div class="source"><b>IBM Telco</b><br>Historical benchmark<br>Human review required</div>'
+        )
+    if page == "Overview":
+        views.overview()
+    elif page == "Analytics":
+        views.analytics()
+    elif page == "Retention":
+        views.header(
+            "Retention",
+            "Plan outreach",
+            "Rank accounts, inspect a score or test the economics of a campaign.",
+            "Decision support",
+        )
+        task = st.radio(
+            "Workflow",
+            ["Review queue", "Single customer", "Campaign simulator"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        if task == "Single customer":
+            check_customer_page()
+        elif task == "Review queue":
+            batch_scoring_page()
+        else:
+            views.campaign()
+    elif page == "Model lab":
+        views.research()
     else:
         system_monitoring_page()
 

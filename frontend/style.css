@@ -1,0 +1,56 @@
+:root {--ink:#153634;--teal:#067669;--gray:#536b69;--line:#dae3df}
+.stApp {font-family:Inter, "Segoe UI",sans-serif}
+[data-testid="stHeader"] {background:transparent}
+.block-container {max-width:1420px;padding:3.3rem 3.4rem 4rem}
+[data-testid="stSidebar"] {background:#102f30;color:white}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] {background:#102f30}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding:2.4rem 1.35rem}
+[data-testid="stSidebar"] [role=radiogroup] {gap:7px}
+[data-testid="stSidebar"] [role=radiogroup] label {padding:11px 15px;color:#d4e3e0;width:100%;border-radius:8px}
+[data-testid="stSidebar"] [role=radiogroup] label p {color:#dfefea;font-size:15px;font-weight:500}
+[data-testid="stSidebar"] [role=radiogroup] label:hover {background:#204346}
+[data-testid="stSidebar"] [role=radiogroup] label:has(input:checked) {background:#255451;box-shadow:inset 3px 0 #82e4c3}
+[data-testid="stSidebar"] [role=radiogroup] label:focus-within {outline:2px solid #8cffe0}
+[data-testid="stSidebar"] [role=radiogroup] label>div:first-child {position:absolute;opacity:0}
+[data-testid="stSidebar"] button {color:#fff}
+.brand {font-size:25px;font-weight:720;letter-spacing:-1px;display:flex;align-items:center;gap:11px;color:white;margin:0 0 42px 8px}
+.brand span {color:#85e0c3}
+.emblem {display:inline-block;border:7px solid #8de4c3;border-right-color:#e8ad68;border-radius:50%;height:30px;width:30px;transform:rotate(-32deg)}
+.sidetag,.kicker {font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.65px;color:#137366}
+.sidetag {color:#9ebebb;margin-left:12px}
+.source {border-top:1px solid #3c5d5e;font-size:13px;color:#b6ceca;padding:21px 12px;margin-top:40px;line-height:1.8}
+.source b {color:white}
+h1,h2,h3 {color:var(--ink);letter-spacing:-.035em}
+h1 {font-size:36px!important;padding:0 0 7px!important;line-height:1.2}
+.hero {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}
+.hero h1 {margin-top:7px}
+.pill {padding:7px 14px;border:1px solid #ceded8;background:#eef6f2;color:#27685d;font-size:13px;border-radius:25px}
+.lede {color:var(--gray);font-size:15px}
+.metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:4px 0 9px}
+.metric-card,.panel,[data-testid=stMetric] {background:white;border:1px solid var(--line);border-radius:13px;padding:19px 21px;box-shadow:0 2px 3px #17353204;overflow-wrap:anywhere}
+.metric-label {color:var(--gray);font-size:14px;font-weight:550}
+.metric-value {font-size:clamp(24px,2.25vw,36px);font-weight:620;letter-spacing:-1.3px;color:var(--ink);line-height:1.5;font-variant-numeric:tabular-nums}
+.note {font-size:12px;color:var(--gray)}
+.metric-card.accent {background:#12554e;border-color:#12554e}
+.accent .metric-label,.accent .note {color:#caf1e3}
+.accent .metric-value {color:white}
+.panel h3 {font-size:19px;letter-spacing:-.5px;margin:0;padding:0 0 4px}
+.panel {padding:21px 24px}
+.compare {display:grid;grid-template-columns:1.16fr 1fr;gap:16px}
+.bars {display:grid;grid-template-columns:116px minmax(30px,1fr) 53px;align-items:center;gap:9px;font-size:13px;margin:23px 0}
+.bars b {text-align:right;font-variant-numeric:tabular-nums}
+.track {background:#edf1f0;border-radius:4px;overflow:hidden;height:14px}
+.track i {display:block;background:#107d6c;height:100%;border-radius:4px}
+.mix {display:flex;gap:3px;height:22px;border-radius:5px;overflow:hidden;margin:24px 0 14px}
+.legendrow {display:flex;align-items:center;gap:9px;font-size:14px;padding:9px 0;border-bottom:1px solid #edf1f0}
+.legendrow b {margin-left:auto}
+.dot {height:10px;width:10px;border-radius:3px}
+.insight {background:#e4f1eb;color:#174a43;border-radius:11px;padding:17px 21px;line-height:1.6;font-size:15px;margin-top:4px}
+.insight strong {color:#125249}
+.risk-high {color:#b83e2f}.risk-low {color:#097263}.risk-medium {color:#945400}
+@media(max-width:1100px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.compare{grid-template-columns:1fr}.block-container{padding:3rem 1.5rem}}
+@media(max-width:570px){.block-container{padding:4rem 1rem}.metric-card,.panel{padding:14px}.bars{grid-template-columns:95px 1fr 47px;font-size:12px}.metrics{gap:8px}.hero h1{font-size:30px!important}.metric-value{font-size:23px}}
+[data-testid="stSidebar"] [role=radiogroup] label {width:100%!important;display:flex!important}
+[data-testid="stSidebar"] [role=radiogroup] label>div:has(input) {width:0;opacity:0;position:absolute}
+.hero h1 {margin-bottom:0!important}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding:0 .6rem}

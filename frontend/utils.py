@@ -58,8 +58,18 @@ def build_scored_csv(original: pd.DataFrame, predictions: list[dict]) -> pd.Data
         raise ValueError("The API response count does not match the uploaded customer count.")
 
     scored = original.copy()
+    for field in ("run_id", "model_version"):
+        if field in predictions[0]:
+            scored[field] = [item[field] for item in predictions]
     scored["prediction"] = [item["prediction"] for item in predictions]
     scored["churn_label"] = [item["churn_label"] for item in predictions]
     scored["churn_probability"] = [item["churn_probability"] for item in predictions]
     scored["risk_band"] = [risk_band(float(value)) for value in scored["churn_probability"]]
     return scored.sort_values("churn_probability", ascending=False).reset_index(drop=True)
+
+
+def scenario(budget, cost, eligible, effect, margin, capacity):
+    contacts = min(budget // cost, eligible, capacity)
+    spend = contacts * cost
+    retained = contacts * effect
+    return dict(contacts=contacts, spend=spend, retained=retained, net=retained * margin - spend)

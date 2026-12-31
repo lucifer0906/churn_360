@@ -69,3 +69,16 @@ def test_frontend_request_boundary_surfaces_connection_failure(monkeypatch) -> N
 
     with pytest.raises(requests.ConnectionError, match="backend unavailable"):
         app.call_api("/predict", valid_customer_row())
+
+
+def test_campaign_constraints():
+    from frontend.utils import scenario
+
+    assert scenario(20, 5, 5, 0.1, 100, 10) == dict(contacts=4, spend=20, retained=0.4, net=20)
+    assert scenario(0, 5, 100, 0.1, 100, 10)["net"] == 0
+
+
+def test_bad_input_is_rejected():
+    for col, value in [("tenure", 1.5), ("TotalCharges", "oops"), ("MonthlyCharges", float("inf"))]:
+        with pytest.raises(ValueError, match="Row 2"):
+            prepare_batch_records(pd.DataFrame([{**valid_customer_row(), col: value}]))
