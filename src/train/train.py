@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
@@ -30,7 +34,6 @@ from src.config import (
     DEFAULT_EXPERIMENT_NAME,
     DEFAULT_MODEL_NAME,
     DEFAULT_TRACKING_URI,
-    normalize_local_mlflow_artifact_uris,
 )
 from src.data.load_and_clean import (
     RANDOM_STATE,
@@ -41,9 +44,7 @@ from src.data.load_and_clean import (
 
 def build_preprocessor(features: pd.DataFrame) -> ColumnTransformer:
     numeric_features = features.select_dtypes(include=["number", "bool"]).columns.tolist()
-    categorical_features = [
-        column for column in features.columns if column not in numeric_features
-    ]
+    categorical_features = [column for column in features.columns if column not in numeric_features]
 
     numeric_pipeline = Pipeline(
         steps=[
@@ -111,8 +112,6 @@ def evaluate_model(model: Pipeline, x_test: pd.DataFrame, y_test: pd.Series) -> 
 def configure_mlflow(tracking_uri: str | Path, experiment_name: str) -> None:
     import mlflow
 
-    if str(tracking_uri) == DEFAULT_TRACKING_URI:
-        normalize_local_mlflow_artifact_uris()
     mlflow.set_tracking_uri(str(tracking_uri))
     mlflow.set_experiment(experiment_name)
 
@@ -122,7 +121,8 @@ def log_model_run(
     estimator: Any,
     pipeline: Pipeline,
     metrics: dict[str, float],
-    input_example: pd.DataFrame,
+    x_train: pd.DataFrame,
+    dataset_hash: str,
 ) -> str:
     import mlflow
     import mlflow.sklearn
@@ -131,37 +131,40 @@ def log_model_run(
         mlflow.log_param("model_type", model_name)
         mlflow.log_params(estimator.get_params())
         mlflow.log_metrics(metrics)
+        try:
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True, stderr=subprocess.DEVNULL
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            commit = "unknown"
+        mlflow.set_tags({"dataset": dataset_hash, "source_commit": commit})
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = x_train.sample(min(50, len(x_train)), random_state=RANDOM_STATE)
+            sample.to_csv(Path(tmp) / "background.csv", index=False)
+            mlflow.log_artifact(str(Path(tmp) / "background.csv"))
+        baseline = {}
+        for key in ("MonthlyCharges", "tenure"):
+            values = x_train[key].dropna()
+            bins = np.unique(np.quantile(values, np.linspace(0, 1, 11)))[1:-1]
+            counts = np.histogram(values, [-np.inf, *bins, np.inf])[0]
+            baseline[key] = {"edges": bins.tolist(), "counts": counts.tolist()}
+        mlflow.log_dict(baseline, "baseline.json")
 
         mlflow.sklearn.log_model(
             sk_model=pipeline,
             name="model",
             serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
-            input_example=input_example,
+            input_example=x_train.head(5),
         )
 
         return run.info.run_id
 
 
-def register_best_model(results: pd.DataFrame, registered_model_name: str) -> None:
-    import mlflow
+def register_best_model(results, registered_model_name):
+    from src.train.release import promote
 
-    best_row = results.sort_values(by="f1", ascending=False).iloc[0]
-    model_uri = f"runs:/{best_row['run_id']}/model"
-    registered_model = mlflow.register_model(model_uri, registered_model_name)
-
-    client = mlflow.tracking.MlflowClient()
-    client.set_registered_model_alias(
-        name=registered_model_name,
-        alias="champion",
-        version=registered_model.version,
-    )
-    client.update_model_version(
-        name=registered_model_name,
-        version=registered_model.version,
-        description=(
-            "Best Stage 2 churn model selected by validation F1. "
-            f"Source run model: {best_row['model']}."
-        ),
+    return promote(
+        results.sort_values("f1", ascending=False).iloc[0].to_dict(), registered_model_name
     )
 
 
@@ -179,6 +182,7 @@ def train_all_models(
         configure_mlflow(tracking_uri, experiment_name)
 
     dataset = load_clean_featured_data(data_path)
+    dataset_hash = hashlib.sha256(dataset.to_csv(index=False).encode()).hexdigest()
     features, target = split_features_target(dataset)
 
     x_train, x_test, y_train, y_test = train_test_split(
@@ -207,7 +211,8 @@ def train_all_models(
                 estimator=estimator,
                 pipeline=pipeline,
                 metrics=metrics,
-                input_example=x_train.head(5),
+                x_train=x_train,
+                dataset_hash=dataset_hash,
             )
 
         rows.append({"model": model_name, **metrics, "run_id": run_id})

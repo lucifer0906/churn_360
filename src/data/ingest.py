@@ -10,7 +10,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.data.load_and_clean import find_telco_csv, load_raw_data
 
-
 REPORT_PATH = PROJECT_ROOT / "reports" / "ingestion_metadata.json"
 
 

@@ -18,7 +18,7 @@ def test_clean_telco_data_converts_target_and_total_charges() -> None:
 
     assert "customerID" not in clean.columns
     assert clean["Churn"].tolist() == [1, 0]
-    assert clean["TotalCharges"].isna().sum() == 0
+    assert clean["TotalCharges"].isna().sum() == 1
     assert clean["TotalCharges"].dtype.kind == "f"
 
 

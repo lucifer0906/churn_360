@@ -10,7 +10,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.data.load_and_clean import load_clean_featured_data
 
-
 DEFAULT_OUTPUT_PATH = PROJECT_ROOT / "data" / "processed" / "telco_churn_processed.csv"
 
 

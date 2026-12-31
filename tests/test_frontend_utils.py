@@ -10,22 +10,37 @@ from frontend.utils import FEATURE_COLUMNS, build_scored_csv, prepare_batch_reco
 
 def valid_customer_row() -> dict[str, object]:
     return {
-        "gender": "Female", "SeniorCitizen": 0, "Partner": "Yes", "Dependents": "No",
-        "tenure": 12, "PhoneService": "Yes", "MultipleLines": "No", "InternetService": "DSL",
-        "OnlineSecurity": "No", "OnlineBackup": "Yes", "DeviceProtection": "No", "TechSupport": "No",
-        "StreamingTV": "No", "StreamingMovies": "No", "Contract": "Month-to-month",
-        "PaperlessBilling": "Yes", "PaymentMethod": "Electronic check", "MonthlyCharges": 55.0,
-        "TotalCharges": " ", "customerID": "A-001", "Churn": "No",
+        "gender": "Female",
+        "SeniorCitizen": 0,
+        "Partner": "Yes",
+        "Dependents": "No",
+        "tenure": 12,
+        "PhoneService": "Yes",
+        "MultipleLines": "No",
+        "InternetService": "DSL",
+        "OnlineSecurity": "No",
+        "OnlineBackup": "Yes",
+        "DeviceProtection": "No",
+        "TechSupport": "No",
+        "StreamingTV": "No",
+        "StreamingMovies": "No",
+        "Contract": "Month-to-month",
+        "PaperlessBilling": "Yes",
+        "PaymentMethod": "Electronic check",
+        "MonthlyCharges": 55.0,
+        "TotalCharges": " ",
+        "customerID": "A-001",
+        "Churn": "No",
     }
 
 
-def test_prepare_batch_records_imputes_blank_total_charges_and_rejects_missing_columns() -> None:
+def test_prepare_batch_records_preserves_blank_total_charges_and_rejects_missing_columns() -> None:
     first = valid_customer_row()
     second = {**valid_customer_row(), "customerID": "A-002", "TotalCharges": "120.0"}
     records = prepare_batch_records(pd.DataFrame([first, second]))
 
     assert list(records.columns) == FEATURE_COLUMNS
-    assert records.loc[0, "TotalCharges"] == 120.0
+    assert records.loc[0, "TotalCharges"] is None
 
     with pytest.raises(ValueError, match="Missing required"):
         prepare_batch_records(pd.DataFrame([{"gender": "Female"}]))
@@ -33,10 +48,13 @@ def test_prepare_batch_records_imputes_blank_total_charges_and_rejects_missing_c
 
 def test_build_scored_csv_preserves_metadata_and_sorts_for_download() -> None:
     data = pd.DataFrame([valid_customer_row(), {**valid_customer_row(), "customerID": "A-002"}])
-    scored = build_scored_csv(data, [
-        {"prediction": 0, "churn_label": "No", "churn_probability": 0.12},
-        {"prediction": 1, "churn_label": "Yes", "churn_probability": 0.82},
-    ])
+    scored = build_scored_csv(
+        data,
+        [
+            {"prediction": 0, "churn_label": "No", "churn_probability": 0.12},
+            {"prediction": 1, "churn_label": "Yes", "churn_probability": 0.82},
+        ],
+    )
 
     assert scored.loc[0, "customerID"] == "A-002"
     assert scored.loc[0, "risk_band"] == "High"

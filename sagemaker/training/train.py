@@ -33,9 +33,7 @@ from src.train.train import build_models, build_preprocessor, evaluate_model
 def find_training_csv(input_dir: Path) -> Path:
     csv_files = sorted(input_dir.rglob("*.csv"))
     if len(csv_files) != 1:
-        raise ValueError(
-            f"Expected exactly one CSV under {input_dir}, found {len(csv_files)}."
-        )
+        raise ValueError(f"Expected exactly one CSV under {input_dir}, found {len(csv_files)}.")
     return csv_files[0]
 
 
@@ -97,10 +95,7 @@ def train_and_save(
     training_metrics = {
         "best_model": best_model,
         "model_comparison": [
-            {
-                key: float(value) if isinstance(value, float) else value
-                for key, value in row.items()
-            }
+            {key: float(value) if isinstance(value, float) else value for key, value in row.items()}
             for row in results.to_dict(orient="records")
         ],
     }
@@ -119,9 +114,7 @@ def train_and_save(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Train Churn360 models in SageMaker script mode."
-    )
+    parser = argparse.ArgumentParser(description="Train Churn360 models in SageMaker script mode.")
     parser.add_argument(
         "--input-dir",
         default=os.environ.get("SM_CHANNEL_TRAINING", "/opt/ml/input/data/training"),

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from pathlib import Path
+from collections.abc import Mapping
 from threading import Lock
-from typing import Mapping
 
 import numpy as np
 import pandas as pd
 from prometheus_client import Counter, Gauge, Histogram
 
 from src.data.load_and_clean import load_raw_data
-
 
 DRIFT_FEATURES = ("MonthlyCharges", "tenure")
 DRIFT_WINDOW_SIZE = 20
@@ -71,9 +69,7 @@ def _load_baseline() -> dict[str, tuple[np.ndarray, np.ndarray]]:
 class DriftMonitor:
     def __init__(self) -> None:
         self.baseline = _load_baseline()
-        self.values: dict[str, deque[float]] = defaultdict(
-            lambda: deque(maxlen=DRIFT_WINDOW_SIZE)
-        )
+        self.values: dict[str, deque[float]] = defaultdict(lambda: deque(maxlen=DRIFT_WINDOW_SIZE))
         self.lock = Lock()
 
     def record(self, payload: Mapping[str, object]) -> None:

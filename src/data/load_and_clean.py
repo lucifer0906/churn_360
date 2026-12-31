@@ -5,7 +5,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_PATHS = (
     PROJECT_ROOT / "data" / "raw" / "Telco-Customer-Churn.csv",
@@ -46,19 +45,15 @@ def clean_telco_data(raw_df: pd.DataFrame) -> pd.DataFrame:
         df = df.drop(columns=["customerID"])
 
     if "TotalCharges" in df.columns:
-        df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
-        df["TotalCharges"] = df["TotalCharges"].fillna(df["TotalCharges"].median())
+        df["TotalCharges"] = pd.to_numeric(
+            df["TotalCharges"].replace(r"^\s*$", np.nan, regex=True), errors="raise"
+        )
 
     target = df[TARGET_COLUMN]
     if pd.api.types.is_numeric_dtype(target):
-        df[TARGET_COLUMN] = target.astype(int)
+        df[TARGET_COLUMN] = target
     else:
-        df[TARGET_COLUMN] = (
-            target.astype(str)
-            .str.strip()
-            .str.lower()
-            .map({"yes": 1, "no": 0})
-        )
+        df[TARGET_COLUMN] = target.astype(str).str.strip().str.lower().map({"yes": 1, "no": 0})
 
     if df[TARGET_COLUMN].isna().any():
         raise ValueError("Target column contains values other than Yes/No or 0/1.")

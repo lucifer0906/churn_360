@@ -5,52 +5,9 @@ from io import BytesIO
 import pandas as pd
 
 
-FEATURE_COLUMNS = [
-    "gender",
-    "SeniorCitizen",
-    "Partner",
-    "Dependents",
-    "tenure",
-    "PhoneService",
-    "MultipleLines",
-    "InternetService",
-    "OnlineSecurity",
-    "OnlineBackup",
-    "DeviceProtection",
-    "TechSupport",
-    "StreamingTV",
-    "StreamingMovies",
-    "Contract",
-    "PaperlessBilling",
-    "PaymentMethod",
-    "MonthlyCharges",
-    "TotalCharges",
-]
+from src.data.schema import FEATURE_COLUMNS, ALLOWED_VALUES as ALLOWED_VALUES, CustomerFeatures
+from pydantic import ValidationError
 
-ALLOWED_VALUES = {
-    "gender": {"Female", "Male"},
-    "Partner": {"Yes", "No"},
-    "Dependents": {"Yes", "No"},
-    "PhoneService": {"Yes", "No"},
-    "MultipleLines": {"No phone service", "No", "Yes"},
-    "InternetService": {"DSL", "Fiber optic", "No"},
-    "OnlineSecurity": {"No internet service", "No", "Yes"},
-    "OnlineBackup": {"No internet service", "No", "Yes"},
-    "DeviceProtection": {"No internet service", "No", "Yes"},
-    "TechSupport": {"No internet service", "No", "Yes"},
-    "StreamingTV": {"No internet service", "No", "Yes"},
-    "StreamingMovies": {"No internet service", "No", "Yes"},
-    "Contract": {"Month-to-month", "One year", "Two year"},
-    "PaperlessBilling": {"Yes", "No"},
-    "PaymentMethod": {
-        "Electronic check",
-        "Mailed check",
-        "Bank transfer (automatic)",
-        "Credit card (automatic)",
-    },
-}
-
-NUMERIC_COLUMNS = ("SeniorCitizen", "tenure", "MonthlyCharges", "TotalCharges")
 ALLOWED_METADATA_COLUMNS = {"customerID", "Churn"}
 
 
@@ -74,39 +31,18 @@ def prepare_batch_records(data: pd.DataFrame) -> pd.DataFrame:
     if len(data) > 10_000:
         raise ValueError("Batch scoring supports at most 10,000 customers.")
 
-    records = data.loc[:, FEATURE_COLUMNS].copy()
-    for column in NUMERIC_COLUMNS:
-        records[column] = pd.to_numeric(records[column], errors="coerce")
-
-    missing_total_charges = records["TotalCharges"].isna()
-    if missing_total_charges.any():
-        median_total_charges = records["TotalCharges"].median()
-        if pd.isna(median_total_charges):
-            raise ValueError("TotalCharges is blank for every row, so its median cannot be calculated.")
-        records.loc[missing_total_charges, "TotalCharges"] = median_total_charges
-
-    missing_values = records.isna().any()
-    incomplete = missing_values[missing_values].index.tolist()
-    if incomplete:
-        raise ValueError("Missing or invalid values in: " + ", ".join(incomplete))
-
-    if not records["SeniorCitizen"].isin([0, 1]).all():
-        raise ValueError("SeniorCitizen must contain only 0 or 1.")
-    if not records["tenure"].between(0, 72).all():
-        raise ValueError("tenure must be between 0 and 72 months.")
-    if (records[["MonthlyCharges", "TotalCharges"]] < 0).any().any():
-        raise ValueError("MonthlyCharges and TotalCharges cannot be negative.")
-
-    for column, allowed_values in ALLOWED_VALUES.items():
-        invalid = set(records[column].astype(str).str.strip()) - allowed_values
-        if invalid:
-            values = ", ".join(sorted(invalid))
-            raise ValueError(f"Invalid value(s) for {column}: {values}")
-        records[column] = records[column].astype(str).str.strip()
-
-    records["SeniorCitizen"] = records["SeniorCitizen"].astype(int)
-    records["tenure"] = records["tenure"].astype(int)
-    return records
+    rows = []
+    for index, row in enumerate(data[FEATURE_COLUMNS].to_dict("records"), 2):
+        if pd.isna(row["TotalCharges"]) or not str(row["TotalCharges"]).strip():
+            row["TotalCharges"] = None
+        try:
+            rows.append(CustomerFeatures.model_validate(row).model_dump())
+        except ValidationError as error:
+            problem = error.errors(include_input=False)[0]
+            raise ValueError(
+                f"Row {index} {' '.join(map(str, problem['loc']))}: {problem['msg']}"
+            ) from error
+    return pd.DataFrame(rows, dtype=object)
 
 
 def risk_band(probability: float) -> str:
