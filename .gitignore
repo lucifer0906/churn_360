@@ -9,3 +9,12 @@ mlartifacts/
 mlflow.db
 models/
 /mlruns
+.env
+.env.*
+!.env.example
+.runtime/
+.venv*/
+.ruff_cache/
+.ipynb_checkpoints/
+mlflow.db-*
+data/raw/Telco-Customer-Churn.csv
