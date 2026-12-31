@@ -1,0 +1,13 @@
+Contract,PaymentMethod,customers,churn_rate,gap_vs_contract
+Month-to-month,Electronic check,1850,0.5372973,0.11020052
+Month-to-month,Mailed check,893,0.31578947,-0.1113073
+Month-to-month,Bank transfer (automatic),589,0.34125637,-0.085840407
+Month-to-month,Credit card (automatic),543,0.32780847,-0.099288303
+One year,Credit card (automatic),398,0.10301508,-0.0096801045
+One year,Bank transfer (automatic),391,0.097186701,-0.015508479
+One year,Electronic check,347,0.18443804,0.07174286
+One year,Mailed check,337,0.068249258,-0.044445922
+Two year,Credit card (automatic),581,0.022375215,-0.0059433689
+Two year,Bank transfer (automatic),564,0.033687943,0.0053693592
+Two year,Mailed check,382,0.0078534031,-0.020465181
+Two year,Electronic check,168,0.077380952,0.049062368
