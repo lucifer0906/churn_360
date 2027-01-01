@@ -73,3 +73,10 @@ def scenario(budget, cost, eligible, effect, margin, capacity):
     spend = contacts * cost
     retained = contacts * effect
     return dict(contacts=contacts, spend=spend, retained=retained, net=retained * margin - spend)
+
+
+def bind_batch(state, fingerprint):
+    """Invalidate the prior export even when the new file fails validation."""
+    if state.get("fingerprint") != fingerprint:
+        state.pop("batch_results", None)
+        state["fingerprint"] = fingerprint

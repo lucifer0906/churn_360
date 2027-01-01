@@ -82,3 +82,23 @@ def test_bad_input_is_rejected():
     for col, value in [("tenure", 1.5), ("TotalCharges", "oops"), ("MonthlyCharges", float("inf"))]:
         with pytest.raises(ValueError, match="Row 2"):
             prepare_batch_records(pd.DataFrame([{**valid_customer_row(), col: value}]))
+
+
+def test_changing_source_clears_export():
+    from frontend.utils import bind_batch
+
+    state = {"fingerprint": "A", "batch_results": "old file"}
+    bind_batch(state, "A")
+    assert state["batch_results"] == "old file"
+    bind_batch(state, "B")
+    assert "batch_results" not in state
+
+
+def test_changing_preset_resets_checkbox_and_explanation(monkeypatch):
+    state = dict(
+        senior_checkbox=True, last_prediction=1, last_prediction_payload={}, last_explanation={}
+    )
+    monkeypatch.setattr(app.st, "session_state", state)
+    app.set_customer(app.LOYAL_CUSTOMER)
+    assert state["senior_checkbox"] is False
+    assert not any(key.startswith("last_") for key in state)

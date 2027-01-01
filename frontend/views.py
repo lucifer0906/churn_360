@@ -53,6 +53,9 @@ def overview():
         width="stretch",
     )
     n = len(data)
+    if not n:
+        st.info("No accounts match these filters. Select another service or tenure range.")
+        return
     churn = int(data.churned.sum())
     amount = data.MonthlyCharges.dot(data.churned)
     metrics(
@@ -80,6 +83,9 @@ def overview():
     <div class="note">Each track represents 100% of that plan.</div></section>
     <section class="panel"><h3>Share of all churners</h3><div class="note">Distribution of {churn:,} churned accounts by plan</div>
     <div class="mix">{mix}</div>{right}</section></div>""")
+    if not churn:
+        st.info("No churners in this selection.")
+        return
     group = (
         data.groupby(["Contract", "tenure_band"])
         .churned.agg(["size", "sum"])

@@ -17,6 +17,7 @@ from frontend.utils import (
     ALLOWED_VALUES,
     FEATURE_COLUMNS,
     build_scored_csv,
+    bind_batch,
     prepare_batch_records,
     read_uploaded_csv,
     risk_band,
@@ -187,10 +188,11 @@ def show_result(result: dict[str, Any], customer: dict[str, Any]) -> None:
         "Illustrative demo thresholds: Low below 30%, Medium 30% to below 60%, High 60% and above."
     )
     st.info(
-        f"Suggested retention action: {actions[band]} This is business guidance based on the risk band, not an ML recommendation."
+        f"{actions[band]} This suggestion uses the illustrative risk band. Review customer preferences first."
     )
     with st.expander("Why this prediction?"):
         if st.button("Explain This Prediction", key="explain_prediction", width="stretch"):
+            st.session_state.pop("last_explanation", None)
             with st.spinner("Calculating SHAP contributions from the champion model..."):
                 try:
                     response = call_api("/explain", customer)
@@ -218,6 +220,13 @@ def check_customer_page() -> None:
         set_customer(RISKY_CUSTOMER)
         st.rerun()
 
+    def dependent_field(name, label, service, unavailable):
+        disabled = st.session_state[service] == "No"
+        options = [unavailable] if disabled else ["No", "Yes"]
+        if st.session_state.get(name) not in options:
+            st.session_state[name] = options[0]
+        st.selectbox(label, options, key=name, disabled=disabled)
+
     with st.container():
         primary_left, primary_right = st.columns(2)
         with primary_left:
@@ -239,41 +248,23 @@ def check_customer_page() -> None:
                 st.checkbox(
                     "Senior citizen",
                     key="senior_checkbox",
-                    value=bool(st.session_state.get("SeniorCitizen", 0)),
                 )
                 st.selectbox("Partner", sorted(ALLOWED_VALUES["Partner"]), key="Partner")
                 st.selectbox("Dependents", sorted(ALLOWED_VALUES["Dependents"]), key="Dependents")
                 st.selectbox(
                     "Phone service", sorted(ALLOWED_VALUES["PhoneService"]), key="PhoneService"
                 )
-                st.selectbox(
-                    "Multiple lines", sorted(ALLOWED_VALUES["MultipleLines"]), key="MultipleLines"
+                dependent_field(
+                    "MultipleLines", "Multiple lines", "PhoneService", "No phone service"
                 )
-                st.selectbox(
-                    "Online security",
-                    sorted(ALLOWED_VALUES["OnlineSecurity"]),
-                    key="OnlineSecurity",
-                )
-                st.selectbox(
-                    "Online backup", sorted(ALLOWED_VALUES["OnlineBackup"]), key="OnlineBackup"
-                )
+                for key, label in zip(INTERNET_ADDONS[:2], ["Online security", "Online backup"]):
+                    dependent_field(key, label, "InternetService", "No internet service")
             with right:
-                st.selectbox(
-                    "Device protection",
-                    sorted(ALLOWED_VALUES["DeviceProtection"]),
-                    key="DeviceProtection",
-                )
-                st.selectbox(
-                    "Tech support", sorted(ALLOWED_VALUES["TechSupport"]), key="TechSupport"
-                )
-                st.selectbox(
-                    "Streaming TV", sorted(ALLOWED_VALUES["StreamingTV"]), key="StreamingTV"
-                )
-                st.selectbox(
-                    "Streaming movies",
-                    sorted(ALLOWED_VALUES["StreamingMovies"]),
-                    key="StreamingMovies",
-                )
+                for key, label in zip(
+                    INTERNET_ADDONS[2:],
+                    ["Device protection", "Tech support", "Streaming TV", "Streaming movies"],
+                ):
+                    dependent_field(key, label, "InternetService", "No internet service")
                 st.selectbox(
                     "Paperless billing",
                     sorted(ALLOWED_VALUES["PaperlessBilling"]),
@@ -283,15 +274,6 @@ def check_customer_page() -> None:
 
     customer = current_customer()
     customer["SeniorCitizen"] = int(st.session_state.get("senior_checkbox", False))
-    if customer["PhoneService"] == "No":
-        customer["MultipleLines"] = "No phone service"
-    elif customer["MultipleLines"] == "No phone service":
-        customer["MultipleLines"] = "No"
-    for key in INTERNET_ADDONS:
-        if customer["InternetService"] == "No":
-            customer[key] = "No internet service"
-        elif customer[key] == "No internet service":
-            customer[key] = "No"
     if submitted or customer != st.session_state.get("last_prediction_payload"):
         for key in ("last_prediction", "last_prediction_payload", "last_explanation"):
             st.session_state.pop(key, None)
@@ -328,11 +310,14 @@ def batch_scoring_page() -> None:
         "text/csv",
     )
     uploaded_file = st.file_uploader("Customer CSV", type=["csv"])
-    fingerprint = hashlib.sha256(uploaded_file.getvalue()).hexdigest() if uploaded_file else None
-    if st.session_state.get("fingerprint") != fingerprint:
-        st.session_state.pop("batch_results", None)
-        st.session_state["fingerprint"] = fingerprint
     demo = not uploaded_file
+    examples = views.dataset() if demo else None
+    fingerprint = (
+        "sample-" + examples.snapshot_id.iloc[0]
+        if demo
+        else hashlib.sha256(uploaded_file.getvalue()).hexdigest()
+    )
+    bind_batch(st.session_state, fingerprint)
     if demo:
         st.caption(
             "Try 100 historical examples or upload a file. Demo rows may overlap training data."
@@ -341,7 +326,7 @@ def batch_scoring_page() -> None:
         original = (
             read_uploaded_csv(uploaded_file)
             if uploaded_file
-            else views.dataset().head(100)[["customerID", *FEATURE_COLUMNS]]
+            else examples.head(100)[["customerID", *FEATURE_COLUMNS]]
         )
         records = prepare_batch_records(original)
     except ValueError as exc:
@@ -350,7 +335,8 @@ def batch_scoring_page() -> None:
     st.success(
         f"Validated {len(records):,} customer records. Blank TotalCharges values use the training median."
     )
-    st.dataframe(original.head(20), width="stretch")
+    with st.expander("Preview input records"):
+        st.dataframe(original.head(20), width="stretch")
     if st.button("Score customer batch", type="primary"):
         st.session_state.pop("batch_results", None)
         with st.spinner("Scoring customers through FastAPI..."):
@@ -366,21 +352,50 @@ def batch_scoring_page() -> None:
     scored = st.session_state.get("batch_results")
     if isinstance(scored, pd.DataFrame):
         high_risk_arr = scored["risk_band"] == "High"
-        annual_charges = float(scored.loc[high_risk_arr, "MonthlyCharges"].sum() * 12)
+        annual_charges = float(
+            pd.to_numeric(scored.loc[high_risk_arr, "MonthlyCharges"]).sum() * 12
+        )
         metric_columns = st.columns(3)
         metric_columns[0].metric("Customers scored", f"{len(scored):,}")
         metric_columns[1].metric("High-risk customers", f"{int(high_risk_arr.sum()):,}")
-        metric_columns[2].metric(
-            "Estimated annual recurring charges of high-risk customers", f"${annual_charges:,.0f}"
-        )
+        metric_columns[2].metric("Annualized bills", f"${annual_charges:,.0f}")
         st.caption(
-            "Estimate only; this is not actual revenue, profit, or guaranteed recoverable revenue."
+            "Annualized bills equal twelve months of charges for high-risk accounts. Actual recovery is unknown."
         )
         cap = st.number_input("Review capacity", 1, len(scored), min(10, len(scored)))
         threshold = st.slider("Minimum risk score", 0, 100, 30)
         queue = scored[scored.churn_probability >= threshold / 100].head(cap)
         st.subheader(f"Prioritized queue · {len(queue)} accounts")
-        st.dataframe(queue.drop(columns=["Churn"], errors="ignore"), hide_index=True)
+        visible = [
+            "customerID",
+            "risk_band",
+            "churn_probability",
+            "Contract",
+            "tenure",
+            "MonthlyCharges",
+            "InternetService",
+        ]
+        st.dataframe(
+            queue[[c for c in visible if c in queue]].rename(
+                columns={
+                    "churn_probability": "Risk score",
+                    "risk_band": "Band",
+                    "MonthlyCharges": "Bill ($)",
+                    "InternetService": "Internet",
+                    "tenure": "Months",
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Risk score": st.column_config.ProgressColumn(
+                    format="%.3f", min_value=0, max_value=1
+                )
+            },
+        )
+        st.caption(
+            f"Scored with version {scored.iloc[0]['model_version']} · Run {scored.iloc[0]['run_id']}"
+        )
         st.download_button("Download queue", queue.to_csv(index=False), "queue.csv")
         if len(queue):
             index = st.selectbox(
@@ -414,7 +429,9 @@ def batch_scoring_page() -> None:
 
 def load_training_reports() -> tuple[dict[str, Any] | None, pd.DataFrame | None]:
     best_path = PROJECT_ROOT / "reports" / "best_model.json"
-    results_path = PROJECT_ROOT / "reports" / "training_results.csv"
+    results_path = STATE / "training_results.csv"
+    if not results_path.exists():
+        results_path = PROJECT_ROOT / "reports" / "training_results.csv"
     best = None
     results = None
     try:
@@ -454,34 +471,26 @@ def system_monitoring_page() -> None:
         best = None
     f1 = best.get("f1") if best else None
     roc_auc = best.get("roc_auc") if best else None
-    cards = st.columns(5)
-    cards[0].metric("API connection", "Connected" if health else "Unavailable")
-    cards[1].metric("Model version", best["version"] if best else "Not ready")
-    cards[2].metric(
-        "Model name", best.get("model", "Report unavailable") if best else "Report unavailable"
+    views.metrics(
+        [
+            ("API", "Online" if health else "Offline", "Process health"),
+            ("Model version", best["version"] if best else "Unavailable", "Loaded release"),
+            ("F1", f"{f1:.3f}" if f1 is not None else "—", "Selection split"),
+            ("ROC-AUC", f"{roc_auc:.3f}" if roc_auc is not None else "—", "Selection split"),
+        ]
     )
-    cards[3].metric(
-        "Training report F1", f"{f1:.3f}" if isinstance(f1, (int, float)) else "Unavailable"
-    )
-    cards[4].metric(
-        "Training report ROC-AUC",
-        f"{roc_auc:.3f}" if isinstance(roc_auc, (int, float)) else "Unavailable",
-    )
-    st.caption(
-        "Training report metrics are local report values and may not represent the currently deployed registry version."
-    )
+    if best:
+        st.caption(f"Serving {best['model']} · Run {best['run_id']}")
     if results is not None:
         with st.expander("Training model comparison"):
+            if best and best["run_id"] not in results.run_id.values:
+                st.caption("This saved comparison comes from a different training run.")
             st.dataframe(results, width="stretch")
-    st.subheader("Quick links")
-    st.markdown(
-        "[FastAPI Swagger](http://localhost:8000/docs)  |  [MLflow](http://localhost:5000)  |  [Airflow](http://localhost:8080)  |  [Grafana](http://localhost:3000)"
-    )
-    st.subheader("Local explainability")
-    st.caption(
-        "The Check a Customer page can request a local SHAP explanation from FastAPI. "
-        "It is calculated only when requested and does not affect normal predictions or batch scoring."
-    )
+    with st.expander("Local development links"):
+        st.caption("These links work on the machine running the corresponding services.")
+        st.markdown(
+            f"[Swagger]({API_URL}/docs) · [MLflow](http://localhost:5000) · [Airflow](http://localhost:8080) · [Grafana](http://localhost:3000)"
+        )
     st.subheader("Drift simulator")
     shift = st.slider(
         "MonthlyCharges upward shift", min_value=40, max_value=250, value=140, step=10

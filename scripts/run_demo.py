@@ -20,6 +20,8 @@ def main():
     args = parser.parse_args()
     port = str(args.api_port) if args.api_port else os.getenv("CHURN360_PORT", "8000")
     url = f"http://127.0.0.1:{port}"
+    preview_host = os.getenv("CODEX_PREVIEW_HOST")
+    browser_args = [f"--browser.serverAddress={preview_host}"] if preview_host else []
     procs = []
     try:
         procs.append(
@@ -46,6 +48,7 @@ def main():
                     "run",
                     "frontend/app.py",
                     "--server.headless=true",
+                    *browser_args,
                     f"--server.address={args.ui_host}",
                     f"--server.port={args.ui_port}",
                 ],
