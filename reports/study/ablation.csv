@@ -1,0 +1,3 @@
+features,roc_auc,average_precision,brier,mean_score
+original 19,0.84276452,0.6542214,0.13619484,0.26521081
+with derived,0.84623021,0.66772756,0.13413437,0.26520221

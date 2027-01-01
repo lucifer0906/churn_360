@@ -1,20 +1,17 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from pathlib import Path
+import json
 from threading import Lock
-from typing import Mapping
 
 import numpy as np
-import pandas as pd
-from prometheus_client import Counter, Gauge, Histogram
 
-from src.data.load_and_clean import load_raw_data
+from prometheus_client import Counter, Gauge, Histogram
 
 
 DRIFT_FEATURES = ("MonthlyCharges", "tenure")
-DRIFT_WINDOW_SIZE = 20
-EPSILON = 1e-6
+DRIFT_WINDOW_SIZE = 200
+THRESHOLD = 0.15
 
 PREDICTIONS_TOTAL = Counter(
     "churn360_predictions_total",
@@ -43,76 +40,65 @@ INPUT_TENURE = Histogram(
 )
 
 
-def _load_baseline() -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Build stable histogram bins from the original training distribution."""
-    try:
-        raw = load_raw_data()
-    except FileNotFoundError:
-        raw = pd.DataFrame(
-            {
-                "MonthlyCharges": [20.0, 45.0, 65.0, 85.0, 110.0],
-                "tenure": [1, 12, 24, 48, 72],
-            }
-        )
+WINDOW = Gauge("churn360_drift_sample_count", "Inputs in the current model window")
+AVAILABLE = Gauge("churn360_drift_ready", "One when a real baseline and full window exist")
 
-    baseline: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for feature in DRIFT_FEATURES:
-        values = pd.to_numeric(raw[feature], errors="coerce").dropna().to_numpy()
-        edges = np.unique(np.quantile(values, np.linspace(0, 1, 11)))
-        if len(edges) < 2:
-            edges = np.array([values.min() - 0.5, values.max() + 0.5])
-        edges[0] = -np.inf
-        edges[-1] = np.inf
-        counts, _ = np.histogram(values, bins=edges)
-        baseline[feature] = (edges, counts / counts.sum())
-    return baseline
+
+def psi(reference, observed):
+    """Jeffreys smoothing keeps sparse-bin divergences finite."""
+
+    def normalize(counts):
+        smoothed = np.asarray(counts, dtype=float) + 0.5
+        return smoothed / smoothed.sum(axis=-1, keepdims=True)
+
+    expected = normalize(reference)
+    actual = normalize(observed)
+    return np.sum((actual - expected) * np.log(actual / expected), axis=-1)
 
 
 class DriftMonitor:
-    def __init__(self) -> None:
-        self.baseline = _load_baseline()
-        self.values: dict[str, deque[float]] = defaultdict(
-            lambda: deque(maxlen=DRIFT_WINDOW_SIZE)
-        )
+    def __init__(self):
         self.lock = Lock()
+        self.values = defaultdict(lambda: deque(maxlen=DRIFT_WINDOW_SIZE))
+        self.rid = None
+        self.baseline = None
 
-    def record(self, payload: Mapping[str, object]) -> None:
+    def record(self, release, rows):
         with self.lock:
+            if self.rid != release.info["run_id"]:
+                self.rid = release.info["run_id"]
+                self.values.clear()
+                self.baseline = None
+                AVAILABLE.set(0)
+                WINDOW.set(0)
+                for feature in DRIFT_FEATURES:
+                    FEATURE_DRIFT_PSI.labels(feature).set(float("nan"))
+                    FEATURE_DRIFT_DETECTED.labels(feature).set(float("nan"))
+                self.baseline = json.loads((release.path / "baseline.json").read_text())
+            if not self.baseline:
+                return
             for feature in DRIFT_FEATURES:
-                value = float(payload[feature])
-                self.values[feature].append(value)
-                self._update_feature_metrics(feature)
-
-    def _update_feature_metrics(self, feature: str) -> None:
-        recent_values = self.values[feature]
-        if len(recent_values) < DRIFT_WINDOW_SIZE:
-            FEATURE_DRIFT_PSI.labels(feature=feature).set(0.0)
-            FEATURE_DRIFT_DETECTED.labels(feature=feature).set(0.0)
-            return
-
-        edges, baseline_distribution = self.baseline[feature]
-        recent_counts, _ = np.histogram(np.asarray(recent_values), bins=edges)
-        recent_distribution = recent_counts / recent_counts.sum()
-        expected = np.clip(baseline_distribution, EPSILON, None)
-        actual = np.clip(recent_distribution, EPSILON, None)
-        psi = float(np.sum((actual - expected) * np.log(actual / expected)))
-
-        FEATURE_DRIFT_PSI.labels(feature=feature).set(psi)
-        FEATURE_DRIFT_DETECTED.labels(feature=feature).set(float(psi >= 0.2))
+                recent = self.values[feature]
+                recent.extend(getattr(r, feature) for r in rows[-DRIFT_WINDOW_SIZE:])
+                WINDOW.set(len(recent))
+                if len(recent) == DRIFT_WINDOW_SIZE:
+                    ref = self.baseline[feature]
+                    actual = np.histogram(recent, [-np.inf, *ref["edges"], np.inf])[0]
+                    value = float(psi(ref["counts"], actual))
+                    FEATURE_DRIFT_PSI.labels(feature).set(value)
+                    FEATURE_DRIFT_DETECTED.labels(feature).set(float(value >= THRESHOLD))
+            AVAILABLE.set(float(len(self.values["tenure"]) == DRIFT_WINDOW_SIZE))
 
 
 monitor = DriftMonitor()
 
 
-def record_prediction_input(payload: Mapping[str, object]) -> None:
-    """Observe successful API inputs without allowing monitoring to affect serving."""
+def observe(release, rows, labels):
+    for row, label in zip(rows, labels, strict=True):
+        PREDICTIONS_TOTAL.labels(churn_label=label).inc()
+        INPUT_MONTHLY_CHARGES.observe(row.MonthlyCharges)
+        INPUT_TENURE.observe(row.tenure)
     try:
-        INPUT_MONTHLY_CHARGES.observe(float(payload["MonthlyCharges"]))
-        INPUT_TENURE.observe(float(payload["tenure"]))
-        monitor.record(payload)
-    except (KeyError, TypeError, ValueError):
-        return
-
-
-def record_prediction_outcome(churn_label: str) -> None:
-    PREDICTIONS_TOTAL.labels(churn_label=churn_label).inc()
+        monitor.record(release, rows)
+    except (ValueError, KeyError, OSError, TypeError):
+        AVAILABLE.set(0)

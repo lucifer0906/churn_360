@@ -24,6 +24,7 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule="@monthly",
     catchup=False,
+    max_active_runs=1,
     tags=["churn360", "mlops"],
 ) as dag:
     ingest = BashOperator(
@@ -36,6 +37,9 @@ with DAG(
         bash_command=f"cd {PROJECT_DIR} && {PYTHON} src/data/validate_data.py",
     )
 
+    warehouse = BashOperator(
+        task_id="warehouse", bash_command=f"cd {PROJECT_DIR} && {PYTHON} -m src.data.warehouse"
+    )
     preprocess = BashOperator(
         task_id="preprocessing",
         bash_command=f"cd {PROJECT_DIR} && {PYTHON} src/data/preprocess.py",
@@ -70,4 +74,13 @@ with DAG(
         bash_command=f"cd {PROJECT_DIR} && {PYTHON} src/train/register_model.py",
     )
 
-    ingest >> validate >> preprocess >> feature_engineering >> train >> evaluate >> register
+    (
+        ingest
+        >> warehouse
+        >> validate
+        >> preprocess
+        >> feature_engineering
+        >> train
+        >> evaluate
+        >> register
+    )

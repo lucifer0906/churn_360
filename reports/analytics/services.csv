@@ -1,0 +1,6 @@
+InternetService,TechSupport,customers,churners,churn_rate,monthly_charge
+Fiber optic,No,2230,1101,0.49372197,87.74278
+No,No internet service,1526,113,0.074049803,21.079194
+DSL,No,1243,345,0.2775543,50.984031
+DSL,Yes,1178,114,0.096774194,65.613073
+Fiber optic,Yes,866,196,0.22632794,101.17552

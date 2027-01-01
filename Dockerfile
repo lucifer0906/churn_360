@@ -1,18 +1,10 @@
-FROM python:3.13-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-ENV MLFLOW_DISABLE_AGENT_HINT=1
-
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CHURN360_HOME=/state
 WORKDIR /app
-
-COPY requirements-api.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements-api.txt
-
-COPY . .
-RUN python scripts/prepare_mlflow_db_for_container.py
-
+COPY requirements-api.txt constraints.txt ./
+COPY --chmod=755 src ./src
+RUN pip install --no-compile --no-cache-dir -c constraints.txt -r requirements-api.txt
+ENV HOME=/tmp
+USER 10001
 EXPOSE 8000
-
 CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

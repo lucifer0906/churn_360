@@ -1,8 +1,6 @@
-.git/
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-
-Churn360_Project_Spec.md
+*
+!requirements*.txt
+!constraints.txt
+!src/
+!src/**
+**/__pycache__

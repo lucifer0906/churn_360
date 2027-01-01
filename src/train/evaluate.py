@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 DEFAULT_RESULTS_PATH = Path("reports/training_results.csv")
 DEFAULT_BEST_MODEL_PATH = Path("reports/best_model.json")
 

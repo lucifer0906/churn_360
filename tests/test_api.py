@@ -1,11 +1,47 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 from src.api import main as api
+from src.api import runtime
+from src.data.schema import EXAMPLE
+
+
+def bundle(model):
+    return runtime.Release(
+        model, dict(version="1", registry="churn360-champion", run_id="test"), Path(".")
+    )
+
+
+def test_readiness_is_distinct_from_liveness(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "STATE", tmp_path)
+    c = TestClient(api.app)
+    assert c.get("/health").status_code == 200
+    assert c.get("/ready").status_code == 503
+    assert c.post("/predict", json=EXAMPLE).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {},
+        {"tenure": 2},
+        {**EXAMPLE, "other": 1},
+        {**EXAMPLE, "tenure": 2.3},
+        {**EXAMPLE, "InternetService": "No"},
+    ],
+)
+def test_invalid_records(row):
+    c = TestClient(api.app)
+    assert c.post("/predict", json=row).status_code == 422
+
+
 from src.api.explain import ExplanationError
 from src.train.train import build_preprocessor
 
@@ -23,7 +59,7 @@ def explanation_pipeline() -> tuple[Pipeline, object]:
     rows = []
     target = []
     for index in range(60):
-        payload = api.CustomerFeatures().model_dump()
+        payload = EXAMPLE.copy()
         high_risk = index % 2 == 1
         payload.update(
             {
@@ -59,17 +95,19 @@ def test_health_returns_service_status() -> None:
 
 
 def test_predict_returns_churn_response_with_mocked_model(monkeypatch) -> None:
-    monkeypatch.setattr(api, "load_model", lambda: FakeModel())
+    monkeypatch.setattr(api, "current_release", lambda: bundle(FakeModel()))
     client = TestClient(api.app)
 
-    response = client.post("/predict", json={})
+    response = client.post("/predict", json=EXAMPLE)
 
     assert response.status_code == 200
     assert response.json() == {
         "prediction": 1,
         "churn_label": "Yes",
         "churn_probability": 0.8,
-        "model_uri": "models:/churn360-champion@champion",
+        "model_uri": "models:/churn360-champion/1",
+        "model_version": "1",
+        "run_id": "test",
     }
 
 
@@ -82,8 +120,10 @@ def test_batch_predicts_all_customers_with_one_model_load(monkeypatch) -> None:
         load_calls += 1
         return FakeModel()
 
-    monkeypatch.setattr(api, "load_model", fake_load_model)
-    response = client.post("/predict/batch", json=[{}, {"tenure": 60, "Contract": "Two year"}])
+    monkeypatch.setattr(api, "current_release", lambda: bundle(fake_load_model()))
+    response = client.post(
+        "/predict/batch", json=[EXAMPLE, {**EXAMPLE, "tenure": 60, "Contract": "Two year"}]
+    )
 
     assert response.status_code == 200
     assert load_calls == 1
@@ -101,13 +141,13 @@ def test_batch_rejects_empty_or_invalid_customer_records() -> None:
 def test_explain_returns_probability_scale_shap_contributions(monkeypatch) -> None:
     pipeline, background = explanation_pipeline()
     api.get_explainer_bundle.cache_clear()
-    monkeypatch.setattr(api, "load_model", lambda: pipeline)
-    monkeypatch.setattr(api, "load_background_features", lambda: background.iloc[:50])
+    monkeypatch.setattr(api, "current_release", lambda: bundle(pipeline))
+    monkeypatch.setattr(runtime.pd, "read_csv", lambda path: background.iloc[:50])
     client = TestClient(api.app)
 
     response = client.post(
         "/explain",
-        json={"tenure": 3, "Contract": "Month-to-month", "MonthlyCharges": 105.0},
+        json={**EXAMPLE, "tenure": 3, "Contract": "Month-to-month", "MonthlyCharges": 105.0},
     )
 
     assert response.status_code == 200
@@ -141,19 +181,18 @@ def test_explain_rejects_invalid_customer_payload() -> None:
 
 def test_explain_reports_missing_background_data(monkeypatch) -> None:
     api.get_explainer_bundle.cache_clear()
-    monkeypatch.setattr(api, "load_model", lambda: FakeModel())
+    monkeypatch.setattr(api, "current_release", lambda: bundle(FakeModel()))
     monkeypatch.setattr(
         api,
-        "load_background_features",
-        lambda: (_ for _ in ()).throw(
+        "get_explainer_bundle",
+        lambda release: (_ for _ in ()).throw(
             ExplanationError("SHAP background data is unavailable. Restore DVC data.")
         ),
     )
-    response = TestClient(api.app).post("/explain", json={})
+    response = TestClient(api.app).post("/explain", json=EXAMPLE)
 
     assert response.status_code == 503
     assert "background data is unavailable" in response.json()["detail"].lower()
-    api.get_explainer_bundle.cache_clear()
 
 
 def test_explain_handles_non_finite_shap_values(monkeypatch) -> None:
@@ -161,22 +200,22 @@ def test_explain_handles_non_finite_shap_values(monkeypatch) -> None:
         def explain(self, features):
             return float("nan"), []
 
-    monkeypatch.setattr(api, "load_model", lambda: FakeModel())
-    monkeypatch.setattr(api, "get_explainer_bundle", lambda: NonFiniteBundle())
-    response = TestClient(api.app).post("/explain", json={})
+    monkeypatch.setattr(api, "current_release", lambda: bundle(FakeModel()))
+    monkeypatch.setattr(api, "get_explainer_bundle", lambda release: NonFiniteBundle())
+    response = TestClient(api.app).post("/explain", json=EXAMPLE)
 
     assert response.status_code == 500
     assert "failed" in response.json()["detail"].lower()
 
 
 def test_explain_handles_shap_runtime_errors(monkeypatch) -> None:
-    monkeypatch.setattr(api, "load_model", lambda: FakeModel())
+    monkeypatch.setattr(api, "current_release", lambda: bundle(FakeModel()))
     monkeypatch.setattr(
         api,
         "get_explainer_bundle",
-        lambda: (_ for _ in ()).throw(ExplanationError("SHAP computation failed.")),
+        lambda release: (_ for _ in ()).throw(ExplanationError("SHAP computation failed.")),
     )
-    response = TestClient(api.app).post("/explain", json={})
+    response = TestClient(api.app).post("/explain", json=EXAMPLE)
 
     assert response.status_code == 500
-    assert "shap computation failed" in response.json()["detail"].lower()
+    assert "explanation failed" in response.json()["detail"].lower()

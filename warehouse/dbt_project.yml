@@ -1,0 +1,6 @@
+name: churn360
+version: 1.0.0
+profile: churn360
+models:
+  churn360:
+    +materialized: view

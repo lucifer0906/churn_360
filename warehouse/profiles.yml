@@ -1,0 +1,7 @@
+churn360:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('CHURN360_DB', '.runtime/customers.duckdb') }}"
+      threads: 2

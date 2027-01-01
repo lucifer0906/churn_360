@@ -1,246 +1,112 @@
 # Churn360
 
-Churn360 is an end-to-end MLOps course project for telecom customer churn prediction and retention decision support. It combines reproducible data and model workflows with model serving, orchestration, monitoring, explainability, and a local Streamlit presentation console.
+**Which 100 accounts should a retention team review first?**
 
-> Decision support, not an automatic decision.
+Churn360 is a telecom retention analytics project built on the public IBM Telco Customer Churn sample. It connects a validated SQL warehouse, a customer review queue, a campaign calculator and a versioned prediction service.
 
-## Industry Problem
+[Watch the 49-second walkthrough](docs/walkthrough.mp4) · [Run locally](#run-locally) · [Business case](docs/business_case.md) · [Evaluation](docs/model_card.md) · [Operations](docs/operations.md)
 
-Customer attrition reduces recurring revenue and makes acquisition costs harder to recover. Retention teams need a practical way to identify customers worth reviewing while retaining human judgement over whether, when, and how to contact them.
+![Retention dashboard showing 7,043 customers, 26.54% observed churn and a comparison of contract types](docs/screenshots/overview.png)
 
-## Objectives
+## What the data tells us
 
-- Train and compare Logistic Regression, Random Forest, and XGBoost churn models.
-- Select and register a champion model by validation F1 score.
-- Serve predictions and local SHAP explanations through FastAPI.
-- Version datasets and MLflow artifacts with DVC.
-- Orchestrate repeatable training with Airflow.
-- Observe service health, latency, errors, predictions, and input drift with Prometheus and Grafana.
-- Present predictions, batch scoring, monitoring, and explanations in the Streamlit Retention Console.
+- **Where to investigate.** The 1,994 month-to-month customers in their first year account for 28.3% of customers and 54.8% of the 1,869 churn labels. A voluntary onboarding check-in is worth testing.
+- **Whom to review.** In a separate research experiment, the top 100 scores included 84 historical churners. Random review would yield about 27 in expectation. Restricting random selection to early monthly accounts would yield about 52.
+- **What remains unknown.** A historical churn label cannot establish who would respond to outreach. The [proposed pilot](docs/business_case.md) measures incremental retention. The calculator uses assumptions about campaign effectiveness and margin.
 
-## Architecture
+## Explore by role
+
+| Area | Start here | What to look for |
+| --- | --- | --- |
+| Data analytics and BI | [Customer profile](notebooks/01_customer_profile.ipynb) · [SQL](sql) · [Segment explorer](docs/screenshots/analytics.png) | The difference between churn within a segment and a segment’s share of all churn |
+| Product analytics | [Segment evidence](notebooks/02_segment_evidence.ipynb) · [Campaign scenarios](docs/screenshots/campaign.png) | Effect sizes, uncertainty, experiment design and break-even margin |
+| Data science | [Model decisions](notebooks/03_model_decisions.ipynb) · [Reproducible study](src/train/study.py) | Cross-validation, calibration, ablation, cost thresholds, subgroups and SHAP |
+| Data and analytics engineering | [Lineage](docs/lineage.md) · [dbt](warehouse) · [Airflow](dags/churn360_training_dag.py) | Snapshot identity, SQL transformations, rejected inputs and safe replay |
+| ML engineering and MLOps | [API](src/api) · [Promotion](src/train/release.py) · [Benchmarks](docs/performance_report.md) | What can fail between training, model promotion and a request |
+
+## Run locally
+
+Use Python 3.12. Run from this directory. The first installation and dataset download require internet access. The basic demo needs no AWS account, Docker daemon or DVC credentials.
+
+On macOS or Linux, create and activate an environment.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
+
+On Windows PowerShell, use the Python launcher.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Then run these commands on either platform.
+
+```bash
+python -m pip install -c constraints.txt -r requirements.txt
+python scripts/bootstrap.py
+python scripts/run_demo.py
+```
+
+Open [the dashboard](http://127.0.0.1:8501) or [Swagger](http://127.0.0.1:8000/docs). Stop both services with Ctrl+C. For occupied ports use `python scripts/run_demo.py --api-port 8106 --ui-port 8502`. The [operations guide](docs/operations.md) covers local data, a forced rebuild, missing artifacts and optional services.
+
+### One-minute tour
+
+1. **Overview** — Filter by service and tenure. Compare the two different denominators in the contract charts.
+2. **Analytics** — Filter by contract, export a segment summary and inspect customer records or the full-sample association tests.
+3. **Retention** — Score the 100 examples, adjust the review capacity, inspect a [ranked account](docs/screenshots/queue.png) and request a [local explanation](docs/screenshots/explanation.png). Try the calculator with a different contact cost.
+4. **Model lab** — Change the [review budget](docs/screenshots/model.png) and inspect calibration, subgroup errors and global contributions.
+5. **Engineering** — Check the [served version](docs/screenshots/engineering.png) and simulate a charge shift without sending customer data.
+
+## Design
 
 ```mermaid
-flowchart LR
-    Data[IBM Telco Customer Churn data] --> DVC[DVC data versioning]
-    DVC --> Prep[Cleaning and feature engineering]
-    Prep --> Airflow[Airflow orchestration]
-    Airflow --> Train[Train three candidate models]
-    Train --> MLflow[MLflow experiments]
-    MLflow --> Registry[MLflow Model Registry champion alias]
-    Registry --> API[FastAPI prediction API]
-    API --> Console[Streamlit Retention Console]
-    API -. local explanations .-> SHAP[SHAP]
-    API -. metrics .-> Prometheus[Prometheus]
-    Prometheus --> Grafana[Grafana]
-    DVC -. remote storage .-> S3[AWS S3]
-    S3 -. optional training input .-> SageMaker[AWS SageMaker training code]
+flowchart TD
+    IBM[IBM historical CSV] --> Check{Schema and key checks}
+    Check -->|Invalid| Reject[Reasons and source row numbers]
+    Check -->|Valid| Snap[Content-addressed snapshot]
+    Snap --> Files[CSV and Parquet]
+    Snap --> DB[DuckDB and dbt views]
+    DB --> BI[Segment analytics]
+    Snap --> Fit[Train three pipelines]
+    Fit --> Registry[MLflow runs and F1 gate]
+    Registry --> Bundle[Versioned model, SHAP reference and drift baseline]
+    Bundle --> API[FastAPI]
+    API --> UI[Streamlit]
+    BI --> UI
+    Snap --> Study[Separate cross-validation study]
+    Study --> UI
+    API --> Prom[Prometheus and Grafana]
+    DAG[Optional Airflow DAG] -.-> Check
+    DAG -.-> Fit
 ```
 
-## Technology Stack
+### Two different evaluations
 
-| Area | Tools |
-| --- | --- |
-| Data and models | Pandas, NumPy, scikit-learn, XGBoost |
-| Experiment tracking and registry | MLflow |
-| API | FastAPI, Uvicorn |
-| Explainability | SHAP |
-| Frontend | Streamlit, Altair, Requests |
-| Data versioning | DVC with S3 remote support |
-| Orchestration | Apache Airflow |
-| Monitoring | Prometheus, Grafana |
-| Delivery | Docker Compose, GitHub Actions |
+| Workflow | How it was evaluated | Result |
+| --- | --- | --- |
+| Serving demo | 80/20 stratified split, seed 42. Highest validation F1 among three models | Balanced logistic regression, F1 **0.6155**, ROC-AUC **0.8469** |
+| Research challenger | Five-fold selection inside a development set, seed 731. Reserved 1,409-row test partition | Unweighted logistic regression, ROC-AUC **0.8547**, average precision **0.6744**, Brier **0.1315** |
 
-## Dataset
+The API uses the first workflow. The second workflow is a separate experiment on the same historical dataset. Its results are not external validation. The dashboard’s example batch can overlap the training data and is only a product demonstration. At the research cutoff, false-positive rates differed materially between senior and other non-churners. See [responsible use](docs/responsible_ai_statement.md) before interpreting a score.
 
-The project uses the IBM Telco Customer Churn dataset. The verified local source has 7,043 rows and 21 columns. `Churn` is the binary target, and `customerID` is removed before training. Blank `TotalCharges` values are converted to numeric and median-imputed. Two features are engineered: `MonthlyChargesPerTenure` and `TenureGroup`.
+## Reproduce the work
 
-See [the data card](docs/data_card.md) for processing details, limitations, and privacy considerations.
-
-## ML Pipeline
-
-The pipeline uses a stratified 80/20 split with random seed 42. Numeric inputs use median imputation and standard scaling; categorical inputs use most-frequent imputation and one-hot encoding. Each candidate estimator is combined with the same `ColumnTransformer` in a scikit-learn `Pipeline`.
-
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Logistic Regression | 0.7395 | 0.5061 | 0.7807 | 0.6141 | 0.8469 |
-| XGBoost | 0.8034 | 0.6622 | 0.5294 | 0.5884 | 0.8397 |
-| Random Forest | 0.7850 | 0.6291 | 0.4626 | 0.5331 | 0.8249 |
-
-The saved champion report is Logistic Regression because it has the highest F1 score. Full context is in the [model card](docs/model_card.md) and [performance report](docs/performance_report.md).
-
-## MLflow
-
-Training records parameters, metrics, model artifacts, and input examples in MLflow. The selected model is registered as `churn360-champion` and served by the `champion` alias:
-
-```text
-models:/churn360-champion@champion
-```
-
-Run local training and open MLflow:
-
-```powershell
-python src/train/train.py
-mlflow ui --backend-store-uri "sqlite:///mlflow.db"
-```
-
-MLflow UI: http://127.0.0.1:5000
-
-## Airflow Orchestration
-
-The `churn360_training_pipeline` DAG runs ingestion, validation, preprocessing, feature engineering, training, evaluation, and model registration.
-
-```powershell
-docker compose --profile airflow up --build airflow-init airflow-webserver airflow-scheduler
-```
-
-Airflow UI: http://127.0.0.1:8080. Login: `admin / admin`.
-
-## FastAPI And Docker
-
-The API provides:
-
-```text
-GET  /health
-POST /predict
-POST /predict/batch
-POST /explain
-GET  /metrics
-```
-
-Start the API container:
-
-```powershell
-docker compose up --build
-```
-
-Swagger UI: http://127.0.0.1:8000/docs
-
-The API Docker image uses `requirements-api.txt`. The Streamlit frontend is intentionally not containerized.
-
-## Monitoring
-
-Prometheus instruments API health, request traffic, latency, errors, churn outcomes, and PSI-based input drift for `MonthlyCharges` and `tenure`. The drift monitor uses a rolling 20-input window and flags PSI values at or above 0.2.
-
-```powershell
-docker compose --profile monitoring up --build
-```
-
-Prometheus: http://127.0.0.1:9090
-
-Grafana: http://127.0.0.1:3000 (`admin / admin`)
-
-## GitHub Actions
-
-Every push and pull request to `main` runs unit/API tests, the saved-model F1 quality gate, and an API Docker build through `.github/workflows/ci.yml`.
-
-## DVC And AWS S3
-
-DVC tracks the source and processed data plus local MLflow artifacts through pointer files. Restore artifacts after cloning with:
-
-```powershell
-dvc pull
-```
-
-The shared DVC configuration references the project S3 remote. Local absolute paths and AWS profile selection are kept in ignored `.dvc/config.local`; credentials are never committed.
-
-## SageMaker Status
-
-The optional SageMaker training implementation is complete and tested locally. It uses the same three candidates, selects F1, writes the winning pipeline and metrics, and does not create an endpoint.
-
-Completed cloud setup:
-
-- AWS Free Plan account, S3 bucket, IAM user, and SageMaker execution role configured.
-- AWS CLI configured and DVC objects uploaded to S3.
-- Processed CSV uploaded to the SageMaker input prefix.
-- SageMaker training code implemented and locally tested.
-
-Pending cloud work:
-
-- Submit and complete a SageMaker training job.
-- Capture CloudWatch training-job logs.
-- Complete final cloud teardown.
-
-The blocker is an AWS quota of zero `ml.m5.large` training instances. A quota increase request is awaiting AWS approval. No successful SageMaker job or CloudWatch training evidence is claimed.
-
-The submission script is safe by default:
-
-```powershell
-python scripts/submit_sagemaker_training.py
-```
-
-It requires `--confirm-submit` before it can create a training job.
-
-## SHAP Explainability
-
-`POST /explain` produces a local, probability-scale SHAP explanation only when it is requested. It uses a fixed-seed sample of up to 50 real training rows as background data, applies the champion pipeline's fitted preprocessor, and explains the classifier's churn-probability output with SHAP permutation explanations. Returned contributions are grouped back to their source features.
-
-The response includes a base probability, all feature contributions, top increasing and decreasing contributors, and a reconstructed probability. Base value plus all contributions is checked against the churn probability within `1e-6`.
-
-## Streamlit Retention Console
-
-The local **Churn360 - Retention Console** provides:
-
-- Single-customer churn scoring with loyal and risky demo presets.
-- On-demand SHAP explanation charts for an individual prediction.
-- CSV batch scoring through `/predict/batch`, with validation and download.
-- API and model report status, service links, and the existing drift simulator.
-
-It communicates with FastAPI over HTTP using `CHURN360_API_URL`. It does not load or train a model itself.
-
-## Installation And Presentation Runbook
-
-Create and activate the virtual environment:
-
-```powershell
-python -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-```
-
-Install training and API dependencies when working outside Docker:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-For the live presentation, use two terminals.
-
-**Terminal 1: FastAPI backend**
-
-```powershell
-docker compose up --build
-```
-
-**Terminal 2: Streamlit frontend**
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-frontend.txt
-$env:CHURN360_API_URL = "http://127.0.0.1:8000"
-streamlit run frontend/app.py
-```
-
-Open the console at http://localhost:8501.
-
-## Testing
-
-```powershell
+```bash
+python -m pip install -c constraints.txt -r requirements-dev.txt
 python -m pytest -q
-python -m py_compile src\api\main.py src\api\explain.py frontend\app.py
-docker compose config
+ruff check
+ruff format --check
+python -m scripts.smoke
+python -m src.analytics.report
+python -m src.train.study
+python -m scripts.benchmark
 ```
 
-The test suite covers data processing, single prediction, batch prediction, SHAP explanations, validation errors, missing SHAP background data, safe non-finite SHAP handling, and frontend CSV utilities.
+The smoke check requires bootstrap. Report commands refresh the corresponding CSV or JSON files in [reports](reports). The benchmark uses a temporary local API on port 8197. Install `requirements-notebooks.txt` with the same constraints to run the notebooks in a Python 3.12 Jupyter kernel. Use a separate environment for dbt as described in [lineage](docs/lineage.md).
 
-## Responsible AI
+[IBM source](https://github.com/IBM/telco-customer-churn-on-icp4d/blob/master/data/Telco-Customer-Churn.csv) · [Data card](docs/data_card.md) · [Original academic brief](Churn360_Project_Spec.md) · [Interview guide](docs/portfolio.md)
 
-Churn360 supports human review rather than automatic customer decisions. Its SHAP explanations describe model behavior and are not causal evidence. The project makes no fairness or bias claim without a dedicated evaluation. See the [Responsible AI statement](docs/responsible_ai_statement.md).
-
-## Current Limitations
-
-- Evaluation is based on a public historical dataset and one saved holdout split.
-- Production latency, throughput, error-rate, and fairness measurements are pending.
-- Drift monitoring is an operational signal and does not automatically retrain the model.
-- SHAP requires DVC-restored background data and is intended for one customer at a time.
-- SageMaker cloud execution remains pending AWS quota approval.
+This educational project supports human review. Use the included public examples. It has no production authentication, contact-consent system or automated campaign execution.

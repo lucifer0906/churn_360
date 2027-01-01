@@ -84,9 +84,7 @@ class ProbabilityShapExplainer:
         self,
         feature_frame: pd.DataFrame,
     ) -> tuple[float, list[FeatureContribution]]:
-        transformed = _as_dense(
-            self.pipeline.named_steps["preprocessor"].transform(feature_frame)
-        )
+        transformed = _as_dense(self.pipeline.named_steps["preprocessor"].transform(feature_frame))
         expected_columns = len(self.source_feature_names)
         if transformed.shape != (1, expected_columns):
             raise ExplanationError("The transformed customer input has an unexpected shape.")
@@ -117,7 +115,9 @@ class ProbabilityShapExplainer:
             contributions.append(
                 FeatureContribution(
                     feature=feature_name,
-                    value=_safe_value(feature_frame.iloc[0][feature_name]),
+                    value="Training median"
+                    if pd.isna(feature_frame.iloc[0][feature_name])
+                    else _safe_value(feature_frame.iloc[0][feature_name]),
                     shap_value=shap_value,
                     impact=impact,
                 )
@@ -164,5 +164,6 @@ def create_probability_explainer(
         predict_churn_probability,
         transformed_background,
         algorithm="permutation",
+        seed=42,
     )
     return ProbabilityShapExplainer(pipeline, explainer, source_feature_names)

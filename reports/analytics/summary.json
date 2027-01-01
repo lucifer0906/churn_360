@@ -1,0 +1,12 @@
+{
+  "snapshot": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+  "customers": 7043,
+  "churners": 1869,
+  "observed": 0.2653698707936959,
+  "interval": [
+    0.25518811288450727,
+    0.2758074374889079
+  ],
+  "monthly_charges": 456116.6,
+  "churner_bills": 139130.85
+}

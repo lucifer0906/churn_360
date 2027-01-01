@@ -19,22 +19,27 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: constraints.txt
       - name: Install test dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -c constraints.txt -r requirements-dev.txt
+      - run: ruff check && ruff format --check
       - name: Run tests
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: python -m pytest -q
 
-  quality-gate:
-    name: Model quality gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Require champion-quality F1 score
-        run: python scripts/check_model_quality.py --min-f1 0.60
-
+      - name: Train and promote from verified public data
+        run: python scripts/bootstrap.py
+      - name: Test the registered release
+        run: python -m scripts.smoke
+      - name: Build and test warehouse models in isolation
+        env:
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+          CHURN360_DB: ${{ github.workspace }}/.runtime/customers.duckdb
+        run: |
+          python -m venv "$RUNNER_TEMP/dbt"
+          "$RUNNER_TEMP/dbt/bin/python" -m pip install -r requirements-dbt.txt
+          "$RUNNER_TEMP/dbt/bin/dbt" build --project-dir warehouse --profiles-dir warehouse
   docker-build:
     name: Docker build
     runs-on: ubuntu-latest
@@ -42,3 +47,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build API image
         run: docker build --tag churn360-api:ci .
+      - name: Import the API and model dependencies as the image user
+        run: docker run --rm churn360-api:ci python -c "import xgboost, shap, sklearn, src.api.main"

@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
 
-DEFAULT_REGION = "ap-south-1"
-DEFAULT_PROFILE = "churn360"
-DEFAULT_ROLE_ARN = "arn:aws:iam::260464419430:role/churn360-sagemaker-role"
-DEFAULT_INPUT_URI = "s3://churn360-dvc-2026-5095917/sagemaker-input/"
-DEFAULT_OUTPUT_URI = "s3://churn360-dvc-2026-5095917/sagemaker-output/"
-DEFAULT_CODE_URI = "s3://churn360-dvc-2026-5095917/sagemaker-code/"
+DEFAULT_REGION = os.getenv("AWS_REGION", "ap-south-1")
+DEFAULT_PROFILE = os.getenv("AWS_PROFILE", "churn360")
+DEFAULT_ROLE_ARN = os.getenv("CHURN360_ROLE_ARN")
+BUCKET = os.getenv("CHURN360_BUCKET", "configure-me")
+DEFAULT_INPUT_URI = f"s3://{BUCKET}/sagemaker-input/"
+DEFAULT_OUTPUT_URI = f"s3://{BUCKET}/sagemaker-output/"
+DEFAULT_CODE_URI = f"s3://{BUCKET}/sagemaker-code/"
 
 
 def validate_s3_uri(value: str) -> str:
@@ -95,6 +97,12 @@ def main() -> None:
         print("Add --confirm-submit only when you are ready to create the training job.")
         return
 
+    if not args.role_arn or any(
+        "configure-me" in value for value in (args.input_uri, args.output_uri, args.code_uri)
+    ):
+        raise SystemExit("Set CHURN360_ROLE_ARN and CHURN360_BUCKET before submitting.")
+    if args.region != "ap-south-1":
+        raise SystemExit("The configured training image requires ap-south-1.")
     submit_training_job(args, job_name)
 
 

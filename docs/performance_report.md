@@ -1,32 +1,29 @@
-# Churn360 Performance Report
+# How fast is the local service?
 
-## Model Evaluation
+A reviewer can score a list in one request and explain only the accounts they open. On the measured host, a batch of 100 took 39 ms at the median. Scoring those accounts individually would require 100 round trips. The first explanation took **17.5 seconds**, so allow time for initialization during a demo.
 
-The saved training report evaluates each candidate on the same stratified holdout set. Churn360 selects the champion by validation F1 score.
+## Loopback measurements
 
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Logistic Regression | 0.7395 | 0.5061 | 0.7807 | 0.6141 | 0.8469 |
-| XGBoost | 0.8034 | 0.6622 | 0.5294 | 0.5884 | 0.8397 |
-| Random Forest | 0.7850 | 0.6291 | 0.4626 | 0.5331 | 0.8249 |
+[Recorded results](../reports/benchmark.json) · [Benchmark code](../scripts/benchmark.py) · [Model card](model_card.md)
 
-The selected model is Logistic Regression because its F1 score is highest in the saved report. The higher recall means it identifies more observed churners, while the lower precision means some customers predicted to churn will not churn.
+| Route | Rows per call | Concurrent clients | Timed calls | First call (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Rows/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| /predict | 1 | 1 | 100 | 1,254.38 | 23.59 | 36.80 | 39.48 | 40.62 |
+| /predict | 1 | 4 | 100 | 27.80 | 103.41 | 232.50 | 253.36 | 34.34 |
+| /predict/batch | 100 | 1 | 50 | 35.91 | 39.31 | 101.13 | 133.37 | 2,174.31 |
+| /explain | 1 | 1 | 30 | 17,507.39 | 36.03 | 67.26 | 81.84 | 25.26 |
 
-## Serving Measurements
+Run `python -m scripts.benchmark` after bootstrap, with port 8197 free. The script starts one Uvicorn process, waits for liveness, runs the cases in order and stops it. The first request of each case is excluded from percentiles and throughput. Only the first prediction begins with an unloaded model. All 280 timed calls returned HTTP 200. Four concurrent clients increased latency and reduced throughput on this host.
 
-| Measurement | Status |
-| --- | --- |
-| API latency | Pending formal measurement |
-| p95 API latency | Pending formal measurement |
-| Throughput | Pending formal measurement |
-| Error rate | Pending production-like measurement |
+These measurements used Python 3.12.14 on Linux with a two-CPU quota, the balanced logistic release and a repeated synthetic record. The client used local HTTP and skipped drift collection via `X-Demo`. Timings predate removal of the training dependency from the serving image. Small samples, shared compute, repeated inputs and the absence of network, authentication and production traffic limit generalization. Rebenchmark the target environment before setting latency objectives.
 
-Prometheus and Grafana are configured to observe request rate, p95 prediction latency, and error rate when the monitoring profile is running. No numerical serving performance claim is made until an explicit measurement run is recorded.
+## Why wait for 200 rows?
 
-## Drift Monitoring
+The service compares recent values with training-bin counts for the active model. It adds 0.5 to each bin before normalizing counts and calculating population stability index (PSI). Each cell below is the percentage of 10,000 independent simulated windows with PSI ≥ 0.15. The generator used seed 42. A 15% shift puts 15% of probability mass in the highest bin and draws the other 85% from the training distribution.
 
-The API observes `MonthlyCharges` and `tenure` over a rolling window of 20 successful prediction inputs. It calculates Population Stability Index (PSI) relative to the local training distribution and flags drift when PSI is at least 0.2. This is an operational signal, not proof that predictive performance has degraded.
+| Feature | 20 rows, unchanged | 200 rows, unchanged | 200 rows, 15% shift | 200 rows, 30% shift |
+|---|---:|---:|---:|---:|
+| Monthly charges | 89.85% | 0.04% | 66.45% | 100% |
+| Tenure | 90.25% | 0.06% | 61.46% | 100% |
 
-## Explainability Verification
-
-The SHAP endpoint tests that grouped SHAP contributions plus the base probability reconstruct the returned churn probability within `1e-6`. Explanations are calculated only when requested and do not add latency to ordinary `/predict` or `/predict/batch` requests.
+Twenty rows gave frequent alerts under unchanged conditions. Waiting for 200 trades detection speed for fewer false alarms. At one eligible row per minute, the initial window takes 3 hours and 20 minutes to fill. Live windows overlap and batch scoring checks the final window once per request. These simulations cannot estimate daily incident counts. A shift warrants checking the input feed and customer mix, then evaluating performance when new outcomes arrive.

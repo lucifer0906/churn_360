@@ -1,58 +1,13 @@
-# Churn360 Model Card
+# Churn360 model card
 
-## Overview
+## Serving release
 
-Churn360 predicts the probability that a telecom customer will churn. It is a decision-support tool for customer-retention teams, not an automated decision system.
+The demo chooses the highest validation F1 among balanced Logistic Regression, Random Forest and XGBoost on one stratified 80/20 split (seed 42). It requires F1 ≥ 0.60 before promotion. On the audited run Logistic Regression scored 0.6155 F1, 0.5069 precision, 0.7834 recall and 0.8469 ROC-AUC. This split selects the model and is **not an independent test**. Scores may be inflated by class weighting. Treat them as ranking signals. Never use them as the likelihood of a successful intervention.
 
-## Problem And Intended Use
+The pipeline fits numeric imputation and scaling on training observations. Categorical mode imputation and one-hot encoding also fit only on training observations. The local SHAP endpoint groups encoded contributions and checks that the base plus contributions reconstructs the score within 1e-6. It uses 50 training references packaged with the run. Correlated inputs, dependent features and a small permutation budget can affect attribution. SHAP describes behavior, not causes. Query /model/info for the served run and version.
 
-The model helps prioritize customer-retention outreach by estimating churn risk from customer service, contract, tenure, billing, and charge information. Appropriate uses include reviewing high-risk accounts, planning retention offers, and monitoring aggregate churn-risk patterns.
+## Separate research challenger
 
-It must not be used as the sole basis for pricing, eligibility, account termination, employment, credit, insurance, or other high-impact decisions.
+The [decision notebook](../notebooks/03_model_decisions.ipynb) reads the [study outputs](../reports/study). A seed-731 split reserved 1,409 rows throughout this experiment. Fivefold development predictions selected the lowest Brier loss among native logistic pipelines. Sigmoid calibration was a benchmark only. A threshold grid minimized FP + 3 × FN, an illustrative loss. The unweighted C=1 challenger achieved test ROC-AUC 0.8547, Brier 0.1315 and average precision 0.6744. The percentile ROC-AUC interval 0.8305–0.8775 uses 500 resamples of fixed test predictions. It omits uncertainty from fitting and model choice.
 
-## Data And Training
-
-- Dataset: IBM Telco Customer Churn dataset.
-- Training data: 7,043 rows after loading; `customerID` is removed before training.
-- Target: `Churn`, normalized from Yes/No to 1/0.
-- Split: stratified 80/20 train/test split with random seed 42.
-- Preprocessing: numeric median imputation and standard scaling; categorical most-frequent imputation and one-hot encoding.
-- Engineered features: `MonthlyChargesPerTenure` and `TenureGroup`.
-
-## Candidate Models And Selection
-
-The training workflow evaluates Logistic Regression, Random Forest, and XGBoost in the same preprocessing pipeline. The saved training report selects the model with the highest validation F1 score. The registered serving alias is `models:/churn360-champion@champion` when the local MLflow registry is available.
-
-## Saved Evaluation Results
-
-The currently saved report identifies **Logistic Regression** as the best model:
-
-| Metric | Value |
-| --- | ---: |
-| Accuracy | 0.7395 |
-| Precision | 0.5061 |
-| Recall | 0.7807 |
-| F1 | 0.6141 |
-| ROC-AUC | 0.8469 |
-
-These are saved holdout metrics from `reports/training_results.csv`, not a guarantee of performance in another population or time period.
-
-## Explainability
-
-`POST /explain` uses a reproducible sample of up to 50 rows from the real training data as SHAP background data. It applies the fitted preprocessing pipeline, then uses SHAP's permutation explainer with the classifier's churn-probability output. This is model-agnostic and appropriate for the current Logistic Regression champion; it intentionally does not use `TreeExplainer`.
-
-One-hot encoded contributions are grouped back to their source engineered feature. The endpoint returns the base probability, all grouped contributions, and top upward and downward contributors. Within a tolerance of `1e-6`, base probability plus all returned SHAP values reconstructs the predicted churn probability.
-
-SHAP describes how this model used its inputs for one prediction. It does not establish causal relationships or validate a retention action.
-
-## Limitations
-
-- The dataset is a static public benchmark and may not represent a current organization or population.
-- F1 was selected to balance precision and recall, but false positives and false negatives still occur.
-- No fairness analysis across demographic or other groups has been completed.
-- Local explanations depend on the current champion model and available background data.
-- Input drift is monitored for `MonthlyCharges` and `tenure`, but drift detection is not automatic retraining.
-
-## Model Version
-
-Saved report run ID: `d3334d50ec184cd58834ba2388c52107`. The actual serving version is determined by the MLflow `champion` alias at runtime and should be verified through the API health endpoint.
+This same historical dataset informed earlier analysis. External and future validation are missing. At the selected 0.24 cutoff, senior non-churners received more false positives proportionally than other non-churners (56.6% vs 26.2%). Investigate differences under the actual contact policy. No fairness guarantee is justified. The study never writes to the registry. Both workflows support human review only.
