@@ -215,7 +215,7 @@ def train_all_models(
                 dataset_hash=dataset_hash,
             )
 
-        rows.append({"model": model_name, **metrics, "run_id": run_id})
+        rows.append({"model": model_name, **metrics, "run_id": run_id, "dataset": dataset_hash})
 
     results = pd.DataFrame(rows).sort_values(by="f1", ascending=False)
 
@@ -231,9 +231,7 @@ def train_all_models(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Train churn models and log Stage 2 runs to MLflow."
-    )
+    parser = argparse.ArgumentParser(description="Train churn models and log runs to MLflow.")
     parser.add_argument(
         "--data-path",
         type=str,

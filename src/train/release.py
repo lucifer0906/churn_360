@@ -9,18 +9,16 @@ from pathlib import Path
 
 import joblib
 import mlflow
-import pandas as pd
 
 from src.config import DEFAULT_MODEL_NAME, STATE
-from src.data.load_and_clean import add_inference_features
-from src.data.schema import EXAMPLE
+from src.data.model_contract import verify_model
 
 
 def check_candidate(best, run, minimum=0.60):
     if not best.get("run_id") or run.info.run_id != best["run_id"] or run.info.status != "FINISHED":
         raise ValueError("Candidate run is unavailable or incomplete")
-    if not run.data.tags.get("dataset"):
-        raise ValueError("Unknown dataset")
+    if not best.get("dataset") or best["dataset"] != run.data.tags.get("dataset"):
+        raise ValueError("Unknown or mismatched dataset")
     if run.data.params["model_type"] != best["model"]:
         raise ValueError("Wrong candidate model")
     for name in ("f1", "accuracy", "precision", "recall", "roc_auc"):
@@ -29,12 +27,6 @@ def check_candidate(best, run, minimum=0.60):
             raise ValueError(f"Invalid or mismatched metric {name}")
     if run.data.metrics["f1"] < minimum:
         raise ValueError("Candidate F1 is below promotion threshold")
-
-
-def verify_model(model):
-    score = float(model.predict_proba(add_inference_features(pd.DataFrame([EXAMPLE])))[0, 1])
-    if not 0 <= score <= 1:
-        raise ValueError("Invalid model score")
 
 
 def activate(client, info, root=STATE):
@@ -61,11 +53,25 @@ def promote(best, registry=DEFAULT_MODEL_NAME, root=STATE):
     client = mlflow.tracking.MlflowClient()
     run = client.get_run(best["run_id"])
     check_candidate(best, run)
+    active = root / "active.json"
+    if active.exists():
+        current = json.loads(active.read_text())
+        incumbent = json.loads((root / current["run_id"] / "info.json").read_text())
+        if incumbent["registry"] != registry:
+            raise ValueError("Use a separate CHURN360_HOME for each registry")
+        if (
+            incumbent["dataset"] == best["dataset"]
+            and incumbent["seed"] == 42
+            and float(best["f1"]) + 1e-9 < incumbent["f1"]
+        ):
+            raise ValueError("F1 regression on the same validation split")
     rid = run.info.run_id
     root.mkdir(exist_ok=True, parents=True)
     dest = root / rid
     if dest.exists():
         info = json.loads((dest / "info.json").read_text())
+        if info["run_id"] != rid or info["dataset"] != best["dataset"]:
+            raise ValueError("Release metadata mismatch")
         if info["registry"] != registry:
             raise ValueError("Release belongs to another registry")
         verify_model(joblib.load(dest / "model.joblib"))

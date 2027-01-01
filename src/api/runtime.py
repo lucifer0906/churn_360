@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from src.api.explain import ExplanationError, create_probability_explainer
 from src.config import STATE
-from src.train.release import verify_model
+from src.data.model_contract import verify_model
 
 
 @dataclass(frozen=True, eq=False)

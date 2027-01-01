@@ -32,6 +32,14 @@ jobs:
         run: python scripts/bootstrap.py
       - name: Test the registered release
         run: python -m scripts.smoke
+      - name: Build and test warehouse models in isolation
+        env:
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+          CHURN360_DB: ${{ github.workspace }}/.runtime/customers.duckdb
+        run: |
+          python -m venv "$RUNNER_TEMP/dbt"
+          "$RUNNER_TEMP/dbt/bin/python" -m pip install -r requirements-dbt.txt
+          "$RUNNER_TEMP/dbt/bin/dbt" build --project-dir warehouse --profiles-dir warehouse
   docker-build:
     name: Docker build
     runs-on: ubuntu-latest
@@ -39,3 +47,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build API image
         run: docker build --tag churn360-api:ci .
+      - name: Import the API and model dependencies as the image user
+        run: docker run --rm churn360-api:ci python -c "import xgboost, shap, sklearn, src.api.main"
